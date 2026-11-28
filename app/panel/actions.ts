@@ -85,6 +85,9 @@ function refresh() {
   revalidatePath("/panel", "layout");
   revalidatePath("/panel/activaciones");
   revalidatePath("/panel/sala-especial");
+  revalidatePath("/panel/quiero-unirme");
+  revalidatePath("/panel/gestion-usuarios");
+  revalidatePath("/panel/usuarios");
 }
 
 async function actor() {

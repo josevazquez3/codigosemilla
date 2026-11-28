@@ -20,12 +20,23 @@ import {
   importPadronAction,
   updatePadronEntryAction,
 } from "@/app/panel/actions";
+import { BulkCreateUsersButton } from "@/components/panel/BulkCreateUsersModal";
 import { PadronPersonModal } from "@/components/panel/PadronPersonModal";
 import { formatBirthDate } from "@/lib/panel-format";
+import type { PadronRow } from "@/lib/padron";
 import { parsePadronCsv, padronToCsv } from "@/lib/padron-csv";
 import type { PanelPadronPerson } from "@/lib/panel-data";
+import type { SiteSettings } from "@/lib/site-settings";
 
-export function PadronBoard({ people }: { people: PanelPadronPerson[] }) {
+export function PadronBoard({
+  people,
+  bulkPadron,
+  settings,
+}: {
+  people: PanelPadronPerson[];
+  bulkPadron: PadronRow[];
+  settings: SiteSettings;
+}) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -122,6 +133,7 @@ export function PadronBoard({ people }: { people: PanelPadronPerson[] }) {
               <Plus size={14} />
               Carga manual
             </button>
+            <BulkCreateUsersButton padron={bulkPadron} settings={settings} />
             <button
               type="button"
               onClick={() => fileRef.current?.click()}

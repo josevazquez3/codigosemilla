@@ -11,6 +11,7 @@ export type SiteSettings = {
   messageBlockedVideo: string;
   messagePaymentMonth: string;
   messageBulkUsers: string;
+  webLink: string;
   messageJoinForm: string;
   messageEventRegistration: string;
   bankHolder: string;
@@ -35,7 +36,8 @@ export const defaultSiteSettings: SiteSettings = {
   messagePaymentMonth:
     "Hola {nombres} {apellidos} te escribimos desde Conciencia Estelar para recordarte el pago de la membresía correspondiente a {mes}. Gracias.",
   messageBulkUsers:
-    "Hola {nombre}, te damos la bienvenida a Conciencia Estelar.\n\nYa podés ingresar a la plataforma: www.concienciaestelar.com.ar/\nCon estos datos:\nUsuario: {usuario}\nClave: {clave}",
+    "Hola {nombre}, te damos la bienvenida a Conciencia Estelar.\n\nYa podés ingresar a la plataforma: {enlace}\nCon estos datos:\nUsuario: {usuario}\nClave: {clave}",
+  webLink: "https://www.concienciaestelar.com.ar/",
   messageJoinForm:
     "¡Bienvenido/a a la Membresía Conciencia Estelar! {nombres} {apellidos}, enviá el comprobante al WhatsApp {numeroPlataforma}. Alias: concienciaestelar33. Titular: Guadalupe Vázquez.",
   messageEventRegistration:
@@ -50,6 +52,19 @@ export const defaultSiteSettings: SiteSettings = {
 
 export function applyTemplate(template: string, values: Record<string, string>) {
   return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
+}
+
+export function applyBulkWelcome(
+  settings: SiteSettings,
+  values: { nombre: string; usuario: string; clave: string; email?: string },
+) {
+  return applyTemplate(settings.messageBulkUsers, {
+    nombre: values.nombre,
+    usuario: values.usuario,
+    clave: values.clave,
+    email: values.email ?? values.usuario,
+    enlace: settings.webLink,
+  });
 }
 
 export function splitName(fullName: string) {

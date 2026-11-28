@@ -23,18 +23,23 @@ export async function submitJoinApplicationAction(formData: FormData) {
   if (!phone) return { error: "Completá el número de celular." };
   if (!residence) return { error: "Completá el lugar de residencia." };
 
-  await createApplication({
-    firstName,
-    lastName,
-    name: `${firstName} ${lastName}`.trim(),
-    email,
-    dni,
-    phone,
-    birthDate,
-    residence,
-    isSpecialRoom: formData.get("isSpecialRoom") === "on",
-    interest: "Quiero unirme",
-  });
+  try {
+    await createApplication({
+      firstName,
+      lastName,
+      name: `${firstName} ${lastName}`.trim(),
+      email,
+      dni,
+      phone,
+      birthDate,
+      residence,
+      isSpecialRoom: formData.get("isSpecialRoom") === "on",
+      interest: "Quiero unirme",
+    });
+  } catch {
+    return { error: "No se pudo enviar la solicitud. Intentá de nuevo." };
+  }
+  revalidatePath("/panel", "layout");
   revalidatePath("/panel/quiero-unirme");
   return { ok: true };
 }

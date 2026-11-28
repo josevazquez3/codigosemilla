@@ -14,6 +14,16 @@ export type PadronRow = PadronPerson & {
   status: "nuevo" | "duplicado" | "sin-email";
 };
 
+export function peopleFromPadron(
+  people: Array<{ firstName: string; lastName: string; email: string; phone: string }>,
+): PadronPerson[] {
+  return people.map((person) => ({
+    name: `${person.firstName} ${person.lastName}`.trim(),
+    email: person.email,
+    phone: person.phone,
+  }));
+}
+
 export function annotatePadron(people: PadronPerson[], existingEmails: string[]): PadronRow[] {
   const known = new Set(existingEmails.map((email) => email.trim().toLowerCase()));
   return people.map((person) => {

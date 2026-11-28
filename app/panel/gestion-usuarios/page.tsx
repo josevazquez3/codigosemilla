@@ -1,11 +1,11 @@
 import { UsersManager } from "@/components/panel/UsersManager";
-import { getSettings, listUsers } from "@/lib/panel-data";
-import { annotatePadron, padron } from "@/lib/padron";
+import { getSettings, listPadron, listUsers } from "@/lib/panel-data";
+import { annotatePadron, peopleFromPadron } from "@/lib/padron";
 
 export default async function GestionUsuariosPage() {
-  const [users, settings] = await Promise.all([listUsers(), getSettings()]);
+  const [users, people, settings] = await Promise.all([listUsers(), listPadron(), getSettings()]);
   const rows = annotatePadron(
-    padron,
+    peopleFromPadron(people),
     users.map((user) => user.email),
   );
 

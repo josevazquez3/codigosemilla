@@ -47,6 +47,7 @@ export function SettingsBoard({
     usuario: "maria@email.com",
     clave: "Maria1234",
     email: "maria@email.com",
+    enlace: form.webLink,
   });
   const joinFormPreview = applyTemplate(form.messageJoinForm, {
     nombres: "María",
@@ -213,9 +214,9 @@ export function SettingsBoard({
       />
 
       <TemplateCard
-        title="Alta masiva de usuarios"
-        description="Mensaje al enviar credenciales desde Gestión Usuarios. Insertá nombre, usuario, clave y email con un clic."
-        label="Alta masiva de usuarios"
+        title="Bienvenida con usuario y clave"
+        description="Mensaje que se envía por WhatsApp Web en cola después de crear usuarios masivamente (Padrón o Gestión Usuarios). Insertá los campos con un clic."
+        label="Mensaje de bienvenida"
         value={form.messageBulkUsers}
         onChange={(value) => update("messageBulkUsers", value)}
         fields={[
@@ -223,10 +224,20 @@ export function SettingsBoard({
           { token: "{usuario}", label: "Usuario" },
           { token: "{clave}", label: "Clave" },
           { token: "{email}", label: "Email" },
+          { token: "{enlace}", label: "Enlace web" },
         ]}
-        hint="Se reemplazan automáticamente al enviar por WhatsApp."
+        hint="Al enviar, {usuario}, {clave} y {enlace} se reemplazan por el email, la contraseña y el enlace corto de la web."
         preview={bulkPreview}
-        sample="Nombre: María García · Usuario: maria@email.com · Clave: Maria1234 · Email: maria@email.com"
+        sample={`Nombre: María García · Usuario: maria@email.com · Clave: Maria1234 · Enlace: ${form.webLink || "—"}`}
+        extra={
+          <TextField
+            label="Enlace de la página web"
+            value={form.webLink}
+            onChange={(value) => update("webLink", value)}
+            placeholder="https://www.concienciaestelar.com.ar/"
+            hint="Texto corto. En el mensaje usá {enlace} para insertarlo."
+          />
+        }
       />
 
       <TemplateCard
@@ -559,6 +570,7 @@ function TemplateCard({
   hint,
   preview,
   sample,
+  extra,
 }: {
   title: string;
   description: string;
@@ -569,6 +581,7 @@ function TemplateCard({
   hint: string;
   preview: string;
   sample: string;
+  extra?: React.ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -613,6 +626,7 @@ function TemplateCard({
             ))}
           </div>
         </div>
+        {extra}
         <CountedArea
           label={label}
           value={value}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   FileDown,
@@ -43,6 +44,7 @@ export function JoinBoard({
   const [selected, setSelected] = useState<Record<number, boolean>>({});
   const [drawer, setDrawer] = useState<"create" | PanelApplication | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const router = useRouter();
   const existingEmails = useMemo(
     () => new Set(users.map((user) => user.email.toLowerCase())),
     [users],
@@ -313,6 +315,7 @@ export function JoinBoard({
                               if (result?.password) {
                                 window.alert(`Usuario creado. Clave: ${result.password}`);
                               }
+                              router.refresh();
                             }}
                           >
                             <input type="hidden" name="id" value={item.id} />

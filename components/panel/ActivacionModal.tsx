@@ -59,13 +59,21 @@ export function ActivacionModal({
           setPending(true);
           setError("");
           try {
-            const action = activation ? updateActivationAction : createActivationAction;
-            const result = await action(formData);
-            if (result?.error) {
-              setError(result.error);
-              return;
+            if (activation) {
+              const result = await updateActivationAction(formData);
+              if (result?.error) {
+                setError(result.error);
+                return;
+              }
+              onSaved?.(activation);
+            } else {
+              const result = await createActivationAction(formData);
+              if (result?.error) {
+                setError(result.error);
+                return;
+              }
+              if ("entry" in result) onSaved?.(result.entry);
             }
-            onSaved?.("entry" in result ? result.entry : undefined);
             onClose();
             router.refresh();
           } catch {

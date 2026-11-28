@@ -59,13 +59,21 @@ export function SalaEspecialModal({
           setPending(true);
           setError("");
           try {
-            const action = room ? updateSpecialRoomAction : createSpecialRoomAction;
-            const result = await action(formData);
-            if (result?.error) {
-              setError(result.error);
-              return;
+            if (room) {
+              const result = await updateSpecialRoomAction(formData);
+              if (result?.error) {
+                setError(result.error);
+                return;
+              }
+              onSaved?.(room);
+            } else {
+              const result = await createSpecialRoomAction(formData);
+              if (result?.error) {
+                setError(result.error);
+                return;
+              }
+              if ("entry" in result) onSaved?.(result.entry);
             }
-            onSaved?.("entry" in result ? result.entry : undefined);
             onClose();
             router.refresh();
           } catch {

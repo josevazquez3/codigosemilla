@@ -1180,7 +1180,7 @@ export async function createActivationAction(formData: FormData) {
   }
   if (!input.title) return { error: "Completá el título." };
   if (!input.occurredAt) return { error: "Completá la fecha." };
-  let entry;
+  let entry: Awaited<ReturnType<typeof createActivation>>;
   try {
     entry = await createActivation(input);
   } catch (error) {
@@ -1292,7 +1292,7 @@ export async function createSpecialRoomAction(formData: FormData) {
   }
   if (!input.title) return { error: "Completá el título." };
   if (!input.occurredAt) return { error: "Completá la fecha." };
-  let entry;
+  let entry: Awaited<ReturnType<typeof createSpecialRoom>>;
   try {
     entry = await createSpecialRoom(input);
   } catch (error) {

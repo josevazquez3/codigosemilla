@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import {
   createActivationAction,
@@ -13,9 +14,11 @@ import type { PanelActivation } from "@/lib/panel-data";
 export function ActivacionModal({
   activation,
   onClose,
+  onSaved,
 }: {
   activation: PanelActivation | null;
   onClose: () => void;
+  onSaved?: (entry?: PanelActivation) => void;
 }) {
   const [url, setUrl] = useState(activation?.youtubeUrl ?? "");
   const [title, setTitle] = useState(activation?.title ?? "");
@@ -24,6 +27,7 @@ export function ActivacionModal({
   const [pending, setPending] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const lastLookup = useRef(activation?.youtubeUrl ?? "");
+  const router = useRouter();
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -54,14 +58,21 @@ export function ActivacionModal({
         action={async (formData) => {
           setPending(true);
           setError("");
-          const action = activation ? updateActivationAction : createActivationAction;
-          const result = await action(formData);
-          setPending(false);
-          if (result?.error) {
-            setError(result.error);
-            return;
+          try {
+            const action = activation ? updateActivationAction : createActivationAction;
+            const result = await action(formData);
+            if (result?.error) {
+              setError(result.error);
+              return;
+            }
+            onSaved?.("entry" in result ? result.entry : undefined);
+            onClose();
+            router.refresh();
+          } catch {
+            setError("No se pudo guardar el encuentro. Intentá de nuevo.");
+          } finally {
+            setPending(false);
           }
-          onClose();
         }}
       >
         {activation ? <input type="hidden" name="id" value={activation.id} /> : null}

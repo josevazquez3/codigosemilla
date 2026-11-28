@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import {
   createSpecialRoomAction,
@@ -13,9 +14,11 @@ import type { PanelSpecialRoom } from "@/lib/panel-data";
 export function SalaEspecialModal({
   room,
   onClose,
+  onSaved,
 }: {
   room: PanelSpecialRoom | null;
   onClose: () => void;
+  onSaved?: (entry?: PanelSpecialRoom) => void;
 }) {
   const [url, setUrl] = useState(room?.youtubeUrl ?? "");
   const [title, setTitle] = useState(room?.title ?? "");
@@ -24,6 +27,7 @@ export function SalaEspecialModal({
   const [pending, setPending] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const lastLookup = useRef(room?.youtubeUrl ?? "");
+  const router = useRouter();
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -54,14 +58,21 @@ export function SalaEspecialModal({
         action={async (formData) => {
           setPending(true);
           setError("");
-          const action = room ? updateSpecialRoomAction : createSpecialRoomAction;
-          const result = await action(formData);
-          setPending(false);
-          if (result?.error) {
-            setError(result.error);
-            return;
+          try {
+            const action = room ? updateSpecialRoomAction : createSpecialRoomAction;
+            const result = await action(formData);
+            if (result?.error) {
+              setError(result.error);
+              return;
+            }
+            onSaved?.("entry" in result ? result.entry : undefined);
+            onClose();
+            router.refresh();
+          } catch {
+            setError("No se pudo guardar la sala. Intentá de nuevo.");
+          } finally {
+            setPending(false);
           }
-          onClose();
         }}
       >
         {room ? <input type="hidden" name="id" value={room.id} /> : null}

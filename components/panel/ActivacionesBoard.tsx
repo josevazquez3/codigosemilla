@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -38,11 +38,16 @@ export function ActivacionesBoard({
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | PanelActivation | null>(null);
   const [blocked, setBlocked] = useState(false);
+  const [items, setItems] = useState(activations);
+
+  useEffect(() => {
+    setItems(activations);
+  }, [activations]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return activations;
-    return activations.filter((item) => {
+    if (!needle) return items;
+    return items.filter((item) => {
       const date = formatDay(item.occurredAt);
       return (
         item.title.toLowerCase().includes(needle) ||
@@ -50,7 +55,7 @@ export function ActivacionesBoard({
         item.occurredAt.includes(needle)
       );
     });
-  }, [activations, query]);
+  }, [items, query]);
 
   function isUnlocked(item: PanelActivation) {
     if (canManage || allowedIds === null) return item.enabled;
@@ -96,7 +101,7 @@ export function ActivacionesBoard({
 
       {filtered.length === 0 ? (
         <div className="rounded-3xl border border-[#d7e6d3] bg-white px-6 py-16 text-center text-sm text-[#6f8a74] shadow-sm shadow-primary/5">
-          {activations.length === 0 ? (
+          {items.length === 0 ? (
             <>
               <p>Todavía no hay encuentros en la biblioteca.</p>
               {canManage ? (
@@ -240,6 +245,14 @@ export function ActivacionesBoard({
         <ActivacionModal
           activation={drawer === "create" ? null : drawer}
           onClose={() => setDrawer(null)}
+          onSaved={(entry) => {
+            if (!entry) return;
+            setItems((current) =>
+              current.some((item) => item.id === entry.id)
+                ? current.map((item) => (item.id === entry.id ? entry : item))
+                : [entry, ...current],
+            );
+          }}
         />
       ) : null}
 

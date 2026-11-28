@@ -1,3 +1,4 @@
+import { unstable_noStore as noStore } from "next/cache";
 import { ActivacionesBoard } from "@/components/panel/ActivacionesBoard";
 import { getSessionUser } from "@/lib/auth";
 import {
@@ -7,7 +8,11 @@ import {
   listActivations,
 } from "@/lib/panel-data";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default async function ActivacionesPage() {
+  noStore();
   const session = await getSessionUser();
   const [activations, settings, user] = await Promise.all([
     listActivations(),

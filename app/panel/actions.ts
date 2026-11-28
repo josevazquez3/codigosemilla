@@ -83,6 +83,8 @@ import { savePanelImage, savePaymentReceipt } from "@/lib/uploads";
 
 function refresh() {
   revalidatePath("/panel", "layout");
+  revalidatePath("/panel/activaciones");
+  revalidatePath("/panel/sala-especial");
 }
 
 async function actor() {
@@ -1178,7 +1180,16 @@ export async function createActivationAction(formData: FormData) {
   }
   if (!input.title) return { error: "Completá el título." };
   if (!input.occurredAt) return { error: "Completá la fecha." };
-  const entry = await createActivation(input);
+  let entry;
+  try {
+    entry = await createActivation(input);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (/unique|duplicate/i.test(detail)) {
+      return { error: "Ese encuentro no se pudo guardar por un dato repetido. Probá otra fecha o URL." };
+    }
+    return { error: "No se pudo guardar el encuentro. Intentá de nuevo." };
+  }
   await logAudit({
     actorEmail: actorUser.email,
     action: "activation.create",
@@ -1187,7 +1198,7 @@ export async function createActivationAction(formData: FormData) {
     detail: `Agregó el encuentro ${entry.title}`,
   });
   refresh();
-  return { ok: true };
+  return { ok: true, entry };
 }
 
 export async function updateActivationAction(formData: FormData) {
@@ -1281,7 +1292,16 @@ export async function createSpecialRoomAction(formData: FormData) {
   }
   if (!input.title) return { error: "Completá el título." };
   if (!input.occurredAt) return { error: "Completá la fecha." };
-  const entry = await createSpecialRoom(input);
+  let entry;
+  try {
+    entry = await createSpecialRoom(input);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (/unique|duplicate/i.test(detail)) {
+      return { error: "Esa sala no se pudo guardar por un dato repetido. Probá otra fecha o URL." };
+    }
+    return { error: "No se pudo guardar la sala. Intentá de nuevo." };
+  }
   await logAudit({
     actorEmail: actorUser.email,
     action: "specialRoom.create",
@@ -1290,7 +1310,7 @@ export async function createSpecialRoomAction(formData: FormData) {
     detail: `Agregó la sala especial ${entry.title}`,
   });
   refresh();
-  return { ok: true };
+  return { ok: true, entry };
 }
 
 export async function updateSpecialRoomAction(formData: FormData) {

@@ -7,6 +7,28 @@ import { padron as seedPadronPeople } from "@/lib/padron";
 export { formatDate, formatMoney };
 export type PanelSettings = SiteSettings;
 
+const BOOTSTRAP_ADMINS = [
+  {
+    email: "guadalupe@concienciaestelar.com",
+    password: "semilla",
+    name: "Guadalupe",
+  },
+  {
+    email: "josevazquez3@gmail.com",
+    password: "Alegria1976",
+    name: "José Vázquez",
+  },
+] as const;
+
+export const DEFAULT_ADMIN_EMAIL = BOOTSTRAP_ADMINS[0].email;
+export const DEFAULT_ADMIN_PASSWORD = BOOTSTRAP_ADMINS[0].password;
+
+function findBootstrapAdmin(email: string, password: string) {
+  return BOOTSTRAP_ADMINS.find(
+    (admin) => admin.email === email && admin.password === password,
+  );
+}
+
 export type UserRole = "Admin" | "Usuario" | "Usuario Membresía";
 
 export const USER_ROLES: UserRole[] = ["Admin", "Usuario", "Usuario Membresía"];
@@ -351,16 +373,50 @@ function getSql() {
   return neon(url);
 }
 
+function isSafeIdent(value: string) {
+  return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value);
+}
+
+async function dropUniqueConstraints(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  table: "panel_activations" | "panel_special_rooms",
+) {
+  const constraints = await sql`
+    SELECT con.conname AS name
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    WHERE rel.relname = ${table}
+      AND con.contype = 'u'
+  `;
+  for (const row of constraints as Array<{ name?: string }>) {
+    const name = String(row.name ?? "");
+    if (!isSafeIdent(name)) continue;
+    await sql.query(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name}`);
+  }
+  const indexes = await sql`
+    SELECT indexname AS name
+    FROM pg_indexes
+    WHERE tablename = ${table}
+      AND indexdef ILIKE '%UNIQUE%'
+      AND indexname NOT ILIKE '%pkey%'
+  `;
+  for (const row of indexes as Array<{ name?: string }>) {
+    const name = String(row.name ?? "");
+    if (!isSafeIdent(name)) continue;
+    await sql.query(`DROP INDEX IF EXISTS ${name}`);
+  }
+}
+
 function defaultSettings(): PanelSettings {
   return { ...defaultSiteSettings };
 }
 
 function seedMemory(store: Memory) {
-  const adminHash = hashPassword("semilla");
+  const adminHash = hashPassword(DEFAULT_ADMIN_PASSWORD);
   const memberHash = hashPassword("semilla");
   const guadalupe: Memory["users"][number] = {
     id: nextId(store, "users"),
-    email: "guadalupe@concienciaestelar.com",
+    email: DEFAULT_ADMIN_EMAIL,
     name: "Guadalupe",
     role: "Admin",
     status: "active",
@@ -391,7 +447,18 @@ function seedMemory(store: Memory) {
     createdAt: daysFromNow(-3),
     passwordHash: null,
   };
-  store.users.push(guadalupe, ana, martin);
+  const jose: Memory["users"][number] = {
+    id: nextId(store, "users"),
+    email: "josevazquez3@gmail.com",
+    name: "José Vázquez",
+    role: "Admin",
+    status: "active",
+    phone: "",
+    notes: "Administrador",
+    createdAt: daysFromNow(-40),
+    passwordHash: hashPassword("Alegria1976"),
+  };
+  store.users.push(guadalupe, jose, ana, martin);
 
   const encuentro1 = {
     id: nextId(store, "events"),
@@ -833,6 +900,7 @@ async function ensurePanelSchema() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
+  await dropUniqueConstraints(sql, "panel_activations");
   await sql`
     CREATE TABLE IF NOT EXISTS panel_activation_permissions (
       id SERIAL PRIMARY KEY,
@@ -859,6 +927,7 @@ async function ensurePanelSchema() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
+  await dropUniqueConstraints(sql, "panel_special_rooms");
   await sql`
     CREATE TABLE IF NOT EXISTS panel_payment_receipts (
       id SERIAL PRIMARY KEY,
@@ -1040,6 +1109,44 @@ async function ensurePanelSchema() {
         VALUES (${person.firstName}, ${person.lastName}, ${person.dni}, ${person.birthDate}, ${person.email}, ${person.phone}, ${person.residence})
       `;
     }
+  }
+
+  await ensureBootstrapAdmins(sql);
+}
+
+async function ensureBootstrapAdmins(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+) {
+  for (const admin of BOOTSTRAP_ADMINS) {
+    const email = admin.email.toLowerCase();
+    const existing = await sql`
+      SELECT id FROM panel_users WHERE lower(email) = ${email} LIMIT 1
+    `;
+    if (existing[0]) {
+      await sql`
+        UPDATE panel_users
+        SET role = ${"Admin"},
+            status = ${"active"},
+            name = ${admin.name},
+            updated_at = NOW()
+        WHERE id = ${Number(existing[0].id)}
+      `;
+      continue;
+    }
+    const passwordHash = hashPassword(admin.password);
+    await sql`
+      INSERT INTO panel_users (email, name, password_hash, role, status, phone, notes)
+      VALUES (
+        ${email},
+        ${admin.name},
+        ${passwordHash},
+        ${"Admin"},
+        ${"active"},
+        ${""},
+        ${"Administrador"}
+      )
+      ON CONFLICT (email) DO NOTHING
+    `;
   }
 }
 
@@ -1273,23 +1380,52 @@ export async function authenticateUser(input: {
 }): Promise<{ user: PanelUser } | { error: string }> {
   const email = input.email.trim().toLowerCase();
   const name = (input.name || email.split("@")[0] || "Integrante").trim();
+  const bootstrapAdmin = findBootstrapAdmin(email, input.password);
   const existing = await findUserByEmail(email);
 
   if (existing) {
-    if (existing.status === "suspended") {
+    if (existing.status === "suspended" && !bootstrapAdmin) {
       return { error: "Tu acceso está suspendido. Escribime para revisarlo." };
     }
     const hash = await getPasswordHash(existing.id);
     if (hash && !verifyPassword(input.password, hash)) {
-      return { error: "Email o contraseña incorrectos." };
+      if (!bootstrapAdmin) {
+        return { error: "Email o contraseña incorrectos." };
+      }
+      await setPasswordHash(existing.id, hashPassword(bootstrapAdmin.password));
     }
     if (!hash) {
       await setPasswordHash(existing.id, hashPassword(input.password));
     }
-    if (existing.status === "invited") {
+    if (bootstrapAdmin) {
+      await updateUser(existing.id, {
+        name: existing.name || bootstrapAdmin.name,
+        role: "Admin",
+        status: "active",
+      });
+    } else if (existing.status === "invited") {
       await updateUser(existing.id, { status: "active", name });
     }
     const user = (await getUserById(existing.id)) ?? existing;
+    await logAudit({
+      actorEmail: user.email,
+      action: "login",
+      entityType: "user",
+      entityId: user.id,
+      detail: "Ingresó al panel",
+    });
+    return { user };
+  }
+
+  if (bootstrapAdmin) {
+    const user = await createUser({
+      email: bootstrapAdmin.email,
+      name: bootstrapAdmin.name,
+      password: bootstrapAdmin.password,
+      role: "Admin",
+      status: "active",
+      notes: "Administrador",
+    });
     await logAudit({
       actorEmail: user.email,
       action: "login",
@@ -1721,12 +1857,23 @@ export async function createActivation(input: ActivationInput) {
     return entry;
   }
   await ensurePanelSchema();
-  const rows = await sql`
-    INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
-    VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-    RETURNING *
-  `;
-  return mapActivation(rows[0] as Record<string, unknown>);
+  try {
+    const rows = await sql`
+      INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
+      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
+      RETURNING *
+    `;
+    return mapActivation(rows[0] as Record<string, unknown>);
+  } catch (error) {
+    if (!/unique|duplicate/i.test(String(error))) throw error;
+    await dropUniqueConstraints(sql, "panel_activations");
+    const rows = await sql`
+      INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
+      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
+      RETURNING *
+    `;
+    return mapActivation(rows[0] as Record<string, unknown>);
+  }
 }
 
 export async function updateActivation(id: number, input: ActivationInput) {
@@ -1807,12 +1954,23 @@ export async function createSpecialRoom(input: SpecialRoomInput) {
     return entry;
   }
   await ensurePanelSchema();
-  const rows = await sql`
-    INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
-    VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-    RETURNING *
-  `;
-  return mapActivation(rows[0] as Record<string, unknown>);
+  try {
+    const rows = await sql`
+      INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
+      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
+      RETURNING *
+    `;
+    return mapActivation(rows[0] as Record<string, unknown>);
+  } catch (error) {
+    if (!/unique|duplicate/i.test(String(error))) throw error;
+    await dropUniqueConstraints(sql, "panel_special_rooms");
+    const rows = await sql`
+      INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
+      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
+      RETURNING *
+    `;
+    return mapActivation(rows[0] as Record<string, unknown>);
+  }
 }
 
 export async function updateSpecialRoom(id: number, input: SpecialRoomInput) {

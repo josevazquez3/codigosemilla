@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Eye, EyeOff, X } from "lucide-react";
+import { loginAction } from "@/app/actions/auth";
 
 type LoginModalProps = {
   open: boolean;
@@ -48,14 +49,9 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     setLoading(true);
     setMessage("");
     try {
-      const response = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
-        setMessage(data.error || "No se pudo ingresar. Intentá de nuevo.");
+      const result = await loginAction(form);
+      if (result?.error) {
+        setMessage(result.error);
         setLoading(false);
         return;
       }

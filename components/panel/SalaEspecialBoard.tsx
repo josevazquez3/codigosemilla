@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Crown,
   Eye,
@@ -31,8 +31,13 @@ export function SalaEspecialBoard({
 }) {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | PanelSpecialRoom | null>(null);
+  const [items, setItems] = useState(rooms);
 
-  const visible = canManage ? rooms : rooms.filter((item) => item.enabled);
+  useEffect(() => {
+    setItems(rooms);
+  }, [rooms]);
+
+  const visible = canManage ? items : items.filter((item) => item.enabled);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return visible;
@@ -193,7 +198,18 @@ export function SalaEspecialBoard({
       )}
 
       {drawer && canManage ? (
-        <SalaEspecialModal room={drawer === "create" ? null : drawer} onClose={() => setDrawer(null)} />
+        <SalaEspecialModal
+          room={drawer === "create" ? null : drawer}
+          onClose={() => setDrawer(null)}
+          onSaved={(entry) => {
+            if (!entry) return;
+            setItems((current) =>
+              current.some((item) => item.id === entry.id)
+                ? current.map((item) => (item.id === entry.id ? entry : item))
+                : [entry, ...current],
+            );
+          }}
+        />
       ) : null}
     </div>
   );

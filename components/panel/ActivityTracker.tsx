@@ -36,7 +36,7 @@ export function ActivityTracker() {
     };
 
     send("visit");
-    const interval = window.setInterval(() => send("heartbeat"), 15000);
+    const interval = window.setInterval(() => send("heartbeat"), 90000);
     const onHide = () => {
       if (document.visibilityState === "hidden") send("heartbeat");
     };

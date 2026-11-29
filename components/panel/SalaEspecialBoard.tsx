@@ -34,7 +34,8 @@ export function SalaEspecialBoard({
 }) {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | "bulk" | PanelSpecialRoom | null>(null);
-  const { items, setItems, applySaved, applyDeleted } = useVideoLibrary(rooms);
+  const [notice, setNotice] = useState("");
+  const { items, setItems, applySaved, applyDeleted, restoreDeleted } = useVideoLibrary(rooms);
 
   const visible = canManage ? items : items.filter((item) => item.enabled);
   const filtered = useMemo(() => {
@@ -96,6 +97,8 @@ export function SalaEspecialBoard({
           </>
         ) : null}
       </div>
+
+      {notice ? <p className="text-sm text-[#7a3a34]">{notice}</p> : null}
 
       {filtered.length === 0 ? (
         <div className="rounded-3xl border border-[#d7e6d3] bg-white px-6 py-16 text-center text-sm text-[#6f8a74] shadow-sm shadow-primary/5">
@@ -194,22 +197,24 @@ export function SalaEspecialBoard({
                         {item.enabled ? "Habilitado" : "Deshabilitado"}
                       </button>
                     </form>
-                    <form
-                      action={async (formData) => {
+                    <button
+                      type="button"
+                      onClick={async () => {
                         if (!window.confirm(`¿Eliminar la sala ${item.title}?`)) return;
                         applyDeleted(item.id);
-                        await deleteSpecialRoomAction(formData);
+                        const formData = new FormData();
+                        formData.set("id", String(item.id));
+                        const result = await deleteSpecialRoomAction(formData);
+                        if (result?.error) {
+                          restoreDeleted(item);
+                          setNotice(result.error);
+                        }
                       }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase hover:bg-[#f3d4d0]"
                     >
-                      <input type="hidden" name="id" value={item.id} />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase hover:bg-[#f3d4d0]"
-                      >
-                        <Trash2 size={12} />
-                        Eliminar
-                      </button>
-                    </form>
+                      <Trash2 size={12} />
+                      Eliminar
+                    </button>
                   </div>
                   ) : null}
                 </div>

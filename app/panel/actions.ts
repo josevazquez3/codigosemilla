@@ -95,6 +95,12 @@ function refresh() {
   revalidatePath("/panel/usuarios");
 }
 
+function refreshVideos() {
+  revalidatePath("/panel/activaciones");
+  revalidatePath("/panel/sala-especial");
+  revalidatePath("/panel/permisos-sala-especial");
+}
+
 async function actor() {
   const user = await getSessionUser();
   if (!user) throw new Error("Sesión requerida");
@@ -1355,7 +1361,7 @@ export async function toggleActivationAction(formData: FormData) {
     entityId: id,
     detail: `${entry.enabled ? "Habilitó" : "Ocultó"} el encuentro ${entry.title}`,
   });
-  refresh();
+  refreshVideos();
   return { ok: true };
 }
 
@@ -1363,7 +1369,11 @@ export async function deleteActivationAction(formData: FormData) {
   const actorUser = await actor();
   const id = Number(formData.get("id"));
   if (!id) return { error: "Encuentro inválido." };
-  await deleteActivation(id);
+  try {
+    await deleteActivation(id);
+  } catch (error) {
+    return { error: videoSaveError(error, "No se pudo eliminar el encuentro.") };
+  }
   await logAudit({
     actorEmail: actorUser.email,
     action: "activation.delete",
@@ -1371,7 +1381,7 @@ export async function deleteActivationAction(formData: FormData) {
     entityId: id,
     detail: "Eliminó un encuentro",
   });
-  refresh();
+  refreshVideos();
   return { ok: true };
 }
 
@@ -1489,7 +1499,7 @@ export async function toggleSpecialRoomAction(formData: FormData) {
     entityId: id,
     detail: `${entry.enabled ? "Habilitó" : "Ocultó"} la sala especial ${entry.title}`,
   });
-  refresh();
+  refreshVideos();
   return { ok: true };
 }
 
@@ -1497,7 +1507,11 @@ export async function deleteSpecialRoomAction(formData: FormData) {
   const actorUser = await actor();
   const id = Number(formData.get("id"));
   if (!id) return { error: "Sala inválida." };
-  await deleteSpecialRoom(id);
+  try {
+    await deleteSpecialRoom(id);
+  } catch (error) {
+    return { error: videoSaveError(error, "No se pudo eliminar la sala.") };
+  }
   await logAudit({
     actorEmail: actorUser.email,
     action: "specialRoom.delete",
@@ -1505,7 +1519,7 @@ export async function deleteSpecialRoomAction(formData: FormData) {
     entityId: id,
     detail: "Eliminó una sala especial",
   });
-  refresh();
+  refreshVideos();
   return { ok: true };
 }
 

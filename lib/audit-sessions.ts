@@ -38,7 +38,10 @@ type AuditMemory = {
   seeded: boolean;
 };
 
-const g = globalThis as typeof globalThis & { __gvAudit?: AuditMemory };
+const g = globalThis as typeof globalThis & {
+  __gvAudit?: AuditMemory;
+  __gvAuditSchema?: Promise<void>;
+};
 
 function memory() {
   if (!g.__gvAudit) {
@@ -61,6 +64,18 @@ function secondsBetween(start: string, end = iso()) {
 }
 
 async function ensureAuditSchema() {
+  const sql = getSql();
+  if (!sql) return;
+  if (!g.__gvAuditSchema) {
+    g.__gvAuditSchema = migrateAuditSchema().catch((error) => {
+      g.__gvAuditSchema = undefined;
+      throw error;
+    });
+  }
+  await g.__gvAuditSchema;
+}
+
+async function migrateAuditSchema() {
   const sql = getSql();
   if (!sql) return;
   await sql`
@@ -438,13 +453,9 @@ export async function listAuditSessions(): Promise<AuditSessionRow[]> {
 
 export async function ensureAuditReady() {
   await ensureAuditSchema();
-  const sql = getSql();
-  if (!sql) {
-    if (!memory().seeded) {
-      memory().seeded = true;
-      await seedIfEmpty();
-    }
-    return;
+  if (getSql()) return;
+  if (!memory().seeded) {
+    memory().seeded = true;
+    await seedIfEmpty();
   }
-  await seedIfEmpty();
 }

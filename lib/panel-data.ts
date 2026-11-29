@@ -333,7 +333,10 @@ type Memory = {
   ids: Record<string, number>;
 };
 
-const g = globalThis as typeof globalThis & { __gvPanel?: Memory };
+const g = globalThis as typeof globalThis & {
+  __gvPanel?: Memory;
+  __gvPanelSchema?: Promise<void>;
+};
 
 function nextId(store: Memory, key: string) {
   store.ids[key] = (store.ids[key] ?? 0) + 1;
@@ -825,6 +828,18 @@ function memory(): Memory {
 }
 
 async function ensurePanelSchema() {
+  const sql = getSql();
+  if (!sql) return;
+  if (!g.__gvPanelSchema) {
+    g.__gvPanelSchema = migratePanelSchema().catch((error) => {
+      g.__gvPanelSchema = undefined;
+      throw error;
+    });
+  }
+  await g.__gvPanelSchema;
+}
+
+async function migratePanelSchema() {
   const sql = getSql();
   if (!sql) return;
 
@@ -1387,9 +1402,14 @@ export async function findUserByEmail(email: string): Promise<PanelUser | null> 
     const { passwordHash, ...rest } = user;
     return rest;
   }
-  await ensurePanelSchema();
-  const rows = await sql`SELECT * FROM panel_users WHERE email = ${normalized} LIMIT 1`;
-  return rows[0] ? mapUser(rows[0] as Record<string, unknown>) : null;
+  try {
+    const rows = await sql`SELECT * FROM panel_users WHERE email = ${normalized} LIMIT 1`;
+    return rows[0] ? mapUser(rows[0] as Record<string, unknown>) : null;
+  } catch {
+    await ensurePanelSchema();
+    const rows = await sql`SELECT * FROM panel_users WHERE email = ${normalized} LIMIT 1`;
+    return rows[0] ? mapUser(rows[0] as Record<string, unknown>) : null;
+  }
 }
 
 export async function createUser(input: {
@@ -2005,11 +2025,11 @@ export async function listActivations(): Promise<PanelActivation[]> {
     return [...memory().activations].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
   try {
-    await ensurePanelSchema();
+    return await listLibraryRows(sql, "panel_activations");
   } catch {
-    // Listar aunque falle una migración puntual.
+    await ensurePanelSchema();
+    return listLibraryRows(sql, "panel_activations");
   }
-  return listLibraryRows(sql, "panel_activations");
 }
 
 function videoLibraryEntry(input: ActivationInput): PanelActivation {
@@ -2205,6 +2225,16 @@ export async function deleteActivation(id: number) {
     return;
   }
   await ensurePanelSchema();
+  try {
+    await sql`DELETE FROM panel_membership_permissions WHERE activation_id = ${id}`;
+  } catch {
+    // La tabla puede no existir aún.
+  }
+  try {
+    await sql`DELETE FROM panel_activation_permissions WHERE activation_id = ${id}`;
+  } catch {
+    // La tabla puede no existir aún.
+  }
   await sql`DELETE FROM panel_activations WHERE id = ${id}`;
 }
 
@@ -2214,11 +2244,11 @@ export async function listSpecialRooms(): Promise<PanelSpecialRoom[]> {
     return [...memory().specialRooms].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
   try {
-    await ensurePanelSchema();
+    return await listLibraryRows(sql, "panel_special_rooms");
   } catch {
-    // Listar aunque falle una migración puntual.
+    await ensurePanelSchema();
+    return listLibraryRows(sql, "panel_special_rooms");
   }
-  return listLibraryRows(sql, "panel_special_rooms");
 }
 
 export async function createSpecialRoom(input: SpecialRoomInput) {
@@ -3465,8 +3495,13 @@ export async function getSettings(): Promise<PanelSettings> {
   if (!sql) {
     return { ...settings, ...source };
   }
-  await ensurePanelSchema();
-  const rows = await sql`SELECT key, value FROM panel_settings`;
+  let rows;
+  try {
+    rows = await sql`SELECT key, value FROM panel_settings`;
+  } catch {
+    await ensurePanelSchema();
+    rows = await sql`SELECT key, value FROM panel_settings`;
+  }
   for (const row of rows) {
     const key = String(row.key) as keyof PanelSettings;
     if (!(key in settings)) continue;

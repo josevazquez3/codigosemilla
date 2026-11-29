@@ -6,7 +6,26 @@ function sortByDate<T extends { id: number; occurredAt: string }>(items: T[]) {
   return [...items].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
 }
 
-export function useVideoLibrary<T extends { id: number; occurredAt: string }>(serverItems: T[]) {
+function sameItems<T extends { id: number; title?: string; enabled?: boolean; occurredAt?: string }>(
+  current: T[],
+  next: T[],
+) {
+  if (current === next) return true;
+  if (current.length !== next.length) return false;
+  return current.every((item, index) => {
+    const other = next[index];
+    return (
+      item.id === other.id &&
+      item.title === other.title &&
+      item.enabled === other.enabled &&
+      item.occurredAt === other.occurredAt
+    );
+  });
+}
+
+export function useVideoLibrary<T extends { id: number; occurredAt: string; title?: string; enabled?: boolean }>(
+  serverItems: T[],
+) {
   const [items, setItems] = useState(serverItems);
   const keepLocalOnEmpty = useRef(false);
   const deletedIds = useRef(new Set<number>());
@@ -24,7 +43,8 @@ export function useVideoLibrary<T extends { id: number; occurredAt: string }>(se
           byId.set(item.id, item);
         }
       }
-      return sortByDate([...byId.values()]);
+      const next = sortByDate([...byId.values()]);
+      return sameItems(current, next) ? current : next;
     });
   }, [serverItems]);
 
@@ -37,7 +57,8 @@ export function useVideoLibrary<T extends { id: number; occurredAt: string }>(se
     setItems((current) => {
       const byId = new Map(current.map((item) => [item.id, item]));
       for (const entry of list) byId.set(entry.id, entry);
-      return sortByDate([...byId.values()]);
+      const next = sortByDate([...byId.values()]);
+      return sameItems(current, next) ? current : next;
     });
   }
 
@@ -47,5 +68,13 @@ export function useVideoLibrary<T extends { id: number; occurredAt: string }>(se
     setItems((current) => current.filter((item) => item.id !== id));
   }
 
-  return { items, setItems, applySaved, applyDeleted };
+  function restoreDeleted(entry: T) {
+    deletedIds.current.delete(entry.id);
+    setItems((current) => {
+      if (current.some((item) => item.id === entry.id)) return current;
+      return sortByDate([entry, ...current]);
+    });
+  }
+
+  return { items, setItems, applySaved, applyDeleted, restoreDeleted };
 }

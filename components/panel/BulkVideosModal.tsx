@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Layers, Link2, Plus, Trash2, X } from "lucide-react";
 import {
   createActivationsBulkAction,
@@ -45,7 +44,6 @@ export function BulkVideosModal({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [adding, setAdding] = useState(false);
-  const router = useRouter();
   const lookupTimers = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -155,7 +153,6 @@ export function BulkVideosModal({
           }
           onSaved?.(result.entries);
           onClose();
-          router.refresh();
         }}
       >
         <div className="flex items-start justify-between gap-4 px-6 pt-6">

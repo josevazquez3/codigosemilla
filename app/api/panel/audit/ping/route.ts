@@ -48,6 +48,9 @@ export async function POST(request: NextRequest) {
     if (auditSessionId) await endAuditSession(auditSessionId);
     return NextResponse.json({ ok: true });
   }
+  if (body.kind === "heartbeat") {
+    return NextResponse.json({ ok: true, auditSessionId });
+  }
 
   try {
     if (!auditSessionId) {

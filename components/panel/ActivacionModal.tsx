@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import {
   createActivationAction,
@@ -27,7 +26,6 @@ export function ActivacionModal({
   const [pending, setPending] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const lastLookup = useRef(activation?.youtubeUrl ?? "");
-  const router = useRouter();
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -75,7 +73,6 @@ export function ActivacionModal({
               if ("entry" in result) onSaved?.(result.entry);
             }
             onClose();
-            router.refresh();
           } catch {
             setError("No se pudo guardar el encuentro. Intentá de nuevo.");
           } finally {

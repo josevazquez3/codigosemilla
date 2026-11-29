@@ -372,10 +372,7 @@ function getSql() {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
   return neon(url, {
-    fetchOptions: {
-      cache: "no-store",
-      next: { revalidate: 0 },
-    },
+    fetchOptions: { cache: "no-store" },
   });
 }
 
@@ -392,18 +389,8 @@ function isUniqueError(error: unknown) {
 type SqlClient = NonNullable<ReturnType<typeof getSql>>;
 type VideoLibraryTable = "panel_activations" | "panel_special_rooms";
 
-async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
-  const known = [
-    `${table}_occurred_at_key`,
-    `${table}_youtube_url_key`,
-    `${table}_title_key`,
-    `${table}_occurred_at_youtube_url_key`,
-    `${table}_occurred_at_idx`,
-    `${table}_youtube_url_idx`,
-    `${table}_occurred_at_uidx`,
-    `${table}_youtube_url_uidx`,
-  ];
-  let discovered: Array<{ name?: string }> = [];
+async function remainingUniqueNames(sql: SqlClient, table: VideoLibraryTable) {
+  const names = new Set<string>();
   try {
     const constraints = await sql`
       SELECT con.conname AS name
@@ -414,9 +401,11 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
         AND nsp.nspname = 'public'
         AND con.contype = 'u'
     `;
-    discovered = constraints as Array<{ name?: string }>;
+    for (const row of constraints as Array<{ name?: string }>) {
+      names.add(String(row.name ?? ""));
+    }
   } catch {
-    discovered = [];
+    // Seguir con los nombres conocidos.
   }
   try {
     const indexes = await sql`
@@ -430,51 +419,125 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
         AND idx.indisunique = TRUE
         AND idx.indisprimary = FALSE
     `;
-    discovered = [...discovered, ...(indexes as Array<{ name?: string }>)];
+    for (const row of indexes as Array<{ name?: string }>) {
+      names.add(String(row.name ?? ""));
+    }
   } catch {
     // Seguir con los nombres conocidos.
   }
-  const names = new Set(
-    [...known, ...discovered.map((row) => String(row.name ?? ""))]
-      .filter(isSafeIdent)
-      .filter((name) => !name.toLowerCase().endsWith("_pkey")),
-  );
+  return [...names].filter(isSafeIdent).filter((name) => !name.toLowerCase().endsWith("_pkey"));
+}
+
+async function execRawSql(sql: SqlClient, statement: string) {
+  await sql`${sql.unsafe(statement)}`;
+}
+
+async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
+  if (table === "panel_activations") {
+    for (const run of [
+      () => sql`ALTER TABLE panel_activations DROP CONSTRAINT IF EXISTS panel_activations_occurred_at_key`,
+      () => sql`ALTER TABLE panel_activations DROP CONSTRAINT IF EXISTS panel_activations_youtube_url_key`,
+      () => sql`ALTER TABLE panel_activations DROP CONSTRAINT IF EXISTS panel_activations_title_key`,
+      () => sql`DROP INDEX IF EXISTS panel_activations_occurred_at_key`,
+      () => sql`DROP INDEX IF EXISTS panel_activations_youtube_url_key`,
+      () => sql`DROP INDEX IF EXISTS panel_activations_occurred_at_idx`,
+      () => sql`DROP INDEX IF EXISTS panel_activations_youtube_url_idx`,
+    ]) {
+      try {
+        await run();
+      } catch {
+        // Constraint o índice inexistente.
+      }
+    }
+  } else {
+    for (const run of [
+      () => sql`ALTER TABLE panel_special_rooms DROP CONSTRAINT IF EXISTS panel_special_rooms_occurred_at_key`,
+      () => sql`ALTER TABLE panel_special_rooms DROP CONSTRAINT IF EXISTS panel_special_rooms_youtube_url_key`,
+      () => sql`ALTER TABLE panel_special_rooms DROP CONSTRAINT IF EXISTS panel_special_rooms_title_key`,
+      () => sql`DROP INDEX IF EXISTS panel_special_rooms_occurred_at_key`,
+      () => sql`DROP INDEX IF EXISTS panel_special_rooms_youtube_url_key`,
+      () => sql`DROP INDEX IF EXISTS panel_special_rooms_occurred_at_idx`,
+      () => sql`DROP INDEX IF EXISTS panel_special_rooms_youtube_url_idx`,
+    ]) {
+      try {
+        await run();
+      } catch {
+        // Constraint o índice inexistente.
+      }
+    }
+  }
+  const known = [
+    `${table}_occurred_at_key`,
+    `${table}_youtube_url_key`,
+    `${table}_title_key`,
+    `${table}_occurred_at_youtube_url_key`,
+    `${table}_occurred_at_idx`,
+    `${table}_youtube_url_idx`,
+    `${table}_occurred_at_uidx`,
+    `${table}_youtube_url_uidx`,
+  ];
+  const names = new Set([...known, ...(await remainingUniqueNames(sql, table))]);
   for (const name of names) {
+    if (!isSafeIdent(name) || name.toLowerCase().endsWith("_pkey")) continue;
     try {
-      await sql.query(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name}`);
+      await execRawSql(sql, `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name}`);
     } catch {
       // El nombre puede ser índice y no constraint.
     }
     try {
-      await sql.query(`DROP INDEX IF EXISTS ${name}`);
+      await execRawSql(sql, `DROP INDEX IF EXISTS ${name}`);
     } catch {
       // Ya se eliminó junto con la constraint.
     }
   }
 }
 
-async function ensureVideoLibraryOpen(sql: SqlClient, table: VideoLibraryTable) {
-  const flagKey = `${table}_uniques_dropped`;
+async function ensureIdPrimaryKey(sql: SqlClient, table: VideoLibraryTable) {
   try {
-    const flag = await sql`SELECT value FROM panel_settings WHERE key = ${flagKey} LIMIT 1`;
-    if (String(flag[0]?.value ?? "") === "1") return;
+    const pk = await sql`
+      SELECT a.attname AS column
+      FROM pg_index i
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace nsp ON nsp.oid = t.relnamespace
+      WHERE t.relname = ${table}
+        AND nsp.nspname = 'public'
+        AND i.indisprimary
+    `;
+    const columns = (pk as Array<{ column?: string }>).map((row) => String(row.column ?? ""));
+    if (columns.length === 1 && columns[0] === "id") return;
+    const hasId = await sql`
+      SELECT 1
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ${table} AND column_name = 'id'
+      LIMIT 1
+    `;
+    if (!hasId[0]) {
+      await execRawSql(sql, `ALTER TABLE ${table} ADD COLUMN id SERIAL`);
+    }
+    if (columns.length) {
+      await execRawSql(sql, `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${table}_pkey`);
+    }
+    await execRawSql(sql, `ALTER TABLE ${table} ADD PRIMARY KEY (id)`);
   } catch {
-    // panel_settings puede no existir todavía: igual se quitan los UNIQUE.
+    // Si el PK ya está bien, no bloquea el guardado.
   }
-  await dropUniqueConstraints(sql, table);
+}
+
+async function ensureVideoLibraryOpen(sql: SqlClient, table: VideoLibraryTable) {
+  await ensureIdPrimaryKey(sql, table);
+  const remaining = await remainingUniqueNames(sql, table);
+  if (remaining.length) await dropUniqueConstraints(sql, table);
   const indexName = `${table}_occurred_at_id_idx`;
   if (isSafeIdent(indexName)) {
-    await sql.query(
-      `CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} (occurred_at DESC, id DESC)`,
-    );
-  }
-  try {
-    await sql`
-      INSERT INTO panel_settings (key, value) VALUES (${flagKey}, ${"1"})
-      ON CONFLICT (key) DO UPDATE SET value = ${"1"}
-    `;
-  } catch {
-    // El DROP ya se hizo; el flag es solo para no repetirlo en cada request.
+    try {
+      await execRawSql(
+        sql,
+        `CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} (occurred_at DESC, id DESC)`,
+      );
+    } catch {
+      // El índice de orden no es obligatorio para guardar.
+    }
   }
 }
 
@@ -1973,8 +2036,13 @@ function firstSqlRow(result: unknown): Record<string, unknown> | null {
     const row = result[0];
     return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
   }
-  if (result && typeof result === "object" && "id" in result) {
-    return result as Record<string, unknown>;
+  if (result && typeof result === "object") {
+    const record = result as Record<string, unknown>;
+    if (Array.isArray(record.rows)) {
+      const row = record.rows[0];
+      return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
+    }
+    if ("id" in record) return record;
   }
   return null;
 }
@@ -2013,19 +2081,34 @@ async function insertLibraryRow(sql: SqlClient, table: VideoLibraryTable, input:
           `;
     return firstSqlRow(rows);
   };
-  const mapped = async (error?: unknown) => {
+  const mapped = async () => {
     const row = firstSqlRow(await insert()) ?? (await readBack());
-    if (row?.id == null) {
-      throw error instanceof Error ? error : new Error("No se pudo guardar el video.");
-    }
+    if (row?.id == null) throw new Error("No se pudo guardar el video.");
     return mapActivation(row);
   };
   try {
     return await mapped();
   } catch (error) {
+    let existing: Record<string, unknown> | null = null;
+    try {
+      existing = await readBack();
+    } catch {
+      existing = null;
+    }
+    if (existing?.id != null) return mapActivation(existing);
     if (!isUniqueError(error)) throw error;
-    await ensureVideoLibraryOpen(sql, table);
-    return mapped(error);
+    await dropUniqueConstraints(sql, table);
+    try {
+      return await mapped();
+    } catch (retryError) {
+      try {
+        existing = await readBack();
+      } catch {
+        existing = null;
+      }
+      if (existing?.id != null) return mapActivation(existing);
+      throw retryError;
+    }
   }
 }
 

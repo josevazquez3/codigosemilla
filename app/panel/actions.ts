@@ -1250,6 +1250,20 @@ function activationFromForm(formData: FormData) {
   };
 }
 
+function videoSaveError(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/DATABASE_URL/i.test(message)) {
+    return "Falta DATABASE_URL en Vercel. Sin la base los videos no se pueden guardar.";
+  }
+  if (/23505|duplicate key|unique constraint/i.test(message)) {
+    return "La base todavía no acepta varios videos con la misma fecha o URL. Recargá la página e intentá de nuevo.";
+  }
+  if (message && message.length < 180 && !/password|token|secret/i.test(message)) {
+    return message;
+  }
+  return fallback;
+}
+
 export async function createActivationAction(formData: FormData) {
   const actorUser = await actor();
   const input = activationFromForm(formData);
@@ -1265,8 +1279,8 @@ export async function createActivationAction(formData: FormData) {
   let entry: Awaited<ReturnType<typeof createActivation>>;
   try {
     entry = await createActivation(input);
-  } catch {
-    return { error: "No se pudo guardar el encuentro. Intentá de nuevo." };
+  } catch (error) {
+    return { error: videoSaveError(error, "No se pudo guardar el encuentro. Intentá de nuevo.") };
   }
   await logAudit({
     actorEmail: actorUser.email,
@@ -1286,8 +1300,11 @@ export async function createActivationsBulkAction(formData: FormData) {
   let entries: PanelActivation[] = [];
   try {
     entries = await createActivationsBulk(completed.inputs);
-  } catch {
-    return { error: "No se pudieron guardar los encuentros. Intentá de nuevo.", entries };
+  } catch (error) {
+    return {
+      error: videoSaveError(error, "No se pudieron guardar los encuentros. Intentá de nuevo."),
+      entries,
+    };
   }
   if (!entries.length) {
     return { error: "No se pudo guardar ningún encuentro.", entries };
@@ -1396,8 +1413,8 @@ export async function createSpecialRoomAction(formData: FormData) {
   let entry: Awaited<ReturnType<typeof createSpecialRoom>>;
   try {
     entry = await createSpecialRoom(input);
-  } catch {
-    return { error: "No se pudo guardar la sala. Intentá de nuevo." };
+  } catch (error) {
+    return { error: videoSaveError(error, "No se pudo guardar la sala. Intentá de nuevo.") };
   }
   await logAudit({
     actorEmail: actorUser.email,
@@ -1417,8 +1434,11 @@ export async function createSpecialRoomsBulkAction(formData: FormData) {
   let entries: PanelSpecialRoom[] = [];
   try {
     entries = await createSpecialRoomsBulk(completed.inputs);
-  } catch {
-    return { error: "No se pudieron guardar las salas. Intentá de nuevo.", entries };
+  } catch (error) {
+    return {
+      error: videoSaveError(error, "No se pudieron guardar las salas. Intentá de nuevo."),
+      entries,
+    };
   }
   if (!entries.length) {
     return { error: "No se pudo guardar ninguna sala.", entries };

@@ -4,7 +4,12 @@ import { faqs as fallbackFaqs, testimonials as fallbackTestimonials } from "./co
 function getSql() {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  return neon(url);
+  return neon(url, {
+    fetchOptions: {
+      cache: "no-store",
+      next: { revalidate: 0 },
+    },
+  });
 }
 
 export async function ensureSchema() {

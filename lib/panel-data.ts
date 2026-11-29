@@ -371,7 +371,12 @@ export function verifyPassword(password: string, stored: string) {
 function getSql() {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  return neon(url);
+  return neon(url, {
+    fetchOptions: {
+      cache: "no-store",
+      next: { revalidate: 0 },
+    },
+  });
 }
 
 function isSafeIdent(value: string) {
@@ -430,7 +435,9 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
     // Seguir con los nombres conocidos.
   }
   const names = new Set(
-    [...known, ...discovered.map((row) => String(row.name ?? ""))].filter(isSafeIdent),
+    [...known, ...discovered.map((row) => String(row.name ?? ""))]
+      .filter(isSafeIdent)
+      .filter((name) => !name.toLowerCase().endsWith("_pkey")),
   );
   for (const name of names) {
     try {
@@ -447,12 +454,27 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
 }
 
 async function ensureVideoLibraryOpen(sql: SqlClient, table: VideoLibraryTable) {
+  const flagKey = `${table}_uniques_dropped`;
+  try {
+    const flag = await sql`SELECT value FROM panel_settings WHERE key = ${flagKey} LIMIT 1`;
+    if (String(flag[0]?.value ?? "") === "1") return;
+  } catch {
+    // panel_settings puede no existir todavía: igual se quitan los UNIQUE.
+  }
   await dropUniqueConstraints(sql, table);
   const indexName = `${table}_occurred_at_id_idx`;
   if (isSafeIdent(indexName)) {
     await sql.query(
       `CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} (occurred_at DESC, id DESC)`,
     );
+  }
+  try {
+    await sql`
+      INSERT INTO panel_settings (key, value) VALUES (${flagKey}, ${"1"})
+      ON CONFLICT (key) DO UPDATE SET value = ${"1"}
+    `;
+  } catch {
+    // El DROP ya se hizo; el flag es solo para no repetirlo en cada request.
   }
 }
 
@@ -1914,6 +1936,14 @@ function mapActivation(row: Record<string, unknown>): PanelActivation {
   };
 }
 
+async function listLibraryRows(sql: SqlClient, table: VideoLibraryTable) {
+  const rows =
+    table === "panel_activations"
+      ? await sql`SELECT * FROM panel_activations ORDER BY occurred_at DESC, id DESC`
+      : await sql`SELECT * FROM panel_special_rooms ORDER BY occurred_at DESC, id DESC`;
+  return rows.map((row) => mapActivation(row as Record<string, unknown>));
+}
+
 export async function listActivations(): Promise<PanelActivation[]> {
   const sql = getSql();
   if (!sql) {
@@ -1924,13 +1954,7 @@ export async function listActivations(): Promise<PanelActivation[]> {
   } catch {
     // Listar aunque falle una migración puntual.
   }
-  try {
-    await ensureVideoLibraryOpen(sql, "panel_activations");
-  } catch {
-    // Seguir listando aunque falle un DROP.
-  }
-  const rows = await sql`SELECT * FROM panel_activations ORDER BY occurred_at DESC, id DESC`;
-  return rows.map((row) => mapActivation(row as Record<string, unknown>));
+  return listLibraryRows(sql, "panel_activations");
 }
 
 function videoLibraryEntry(input: ActivationInput): PanelActivation {
@@ -1942,6 +1966,17 @@ function videoLibraryEntry(input: ActivationInput): PanelActivation {
     enabled: input.enabled,
     createdAt: iso(),
   };
+}
+
+function firstSqlRow(result: unknown): Record<string, unknown> | null {
+  if (Array.isArray(result)) {
+    const row = result[0];
+    return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
+  }
+  if (result && typeof result === "object" && "id" in result) {
+    return result as Record<string, unknown>;
+  }
+  return null;
 }
 
 async function insertLibraryRow(sql: SqlClient, table: VideoLibraryTable, input: ActivationInput) {
@@ -1961,14 +1996,36 @@ async function insertLibraryRow(sql: SqlClient, table: VideoLibraryTable, input:
           VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
           RETURNING *
         `;
+  const readBack = async () => {
+    const rows =
+      table === "panel_activations"
+        ? await sql`
+            SELECT * FROM panel_activations
+            WHERE youtube_url = ${youtubeUrl} AND occurred_at = ${occurredAt} AND title = ${title}
+            ORDER BY id DESC
+            LIMIT 1
+          `
+        : await sql`
+            SELECT * FROM panel_special_rooms
+            WHERE youtube_url = ${youtubeUrl} AND occurred_at = ${occurredAt} AND title = ${title}
+            ORDER BY id DESC
+            LIMIT 1
+          `;
+    return firstSqlRow(rows);
+  };
+  const mapped = async (error?: unknown) => {
+    const row = firstSqlRow(await insert()) ?? (await readBack());
+    if (row?.id == null) {
+      throw error instanceof Error ? error : new Error("No se pudo guardar el video.");
+    }
+    return mapActivation(row);
+  };
   try {
-    const rows = await insert();
-    return mapActivation(rows[0] as Record<string, unknown>);
+    return await mapped();
   } catch (error) {
     if (!isUniqueError(error)) throw error;
     await ensureVideoLibraryOpen(sql, table);
-    const rows = await insert();
-    return mapActivation(rows[0] as Record<string, unknown>);
+    return mapped(error);
   }
 }
 
@@ -1976,6 +2033,9 @@ async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInp
   if (!inputs.length) return [] as PanelActivation[];
   const sql = getSql();
   if (!sql) {
+    if (process.env.VERCEL) {
+      throw new Error("DATABASE_URL no está configurada en producción. Los videos no se pueden guardar.");
+    }
     const bucket = table === "panel_activations" ? memory().activations : memory().specialRooms;
     const key = table === "panel_activations" ? "activations" : "specialRooms";
     return inputs.map((input) => {
@@ -1992,12 +2052,16 @@ async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInp
     // Seguir guardando aunque falle un DROP puntual.
   }
   const created: PanelActivation[] = [];
+  let lastError: unknown;
   for (const input of inputs) {
     try {
       created.push(await insertLibraryRow(sql, table, input));
-    } catch {
-      // No cortar la tanda: el resto de videos se sigue guardando.
+    } catch (error) {
+      lastError = error;
     }
+  }
+  if (!created.length) {
+    throw lastError instanceof Error ? lastError : new Error("No se pudo guardar ningún video.");
   }
   return created;
 }
@@ -2079,13 +2143,7 @@ export async function listSpecialRooms(): Promise<PanelSpecialRoom[]> {
   } catch {
     // Listar aunque falle una migración puntual.
   }
-  try {
-    await ensureVideoLibraryOpen(sql, "panel_special_rooms");
-  } catch {
-    // Seguir listando aunque falle un DROP.
-  }
-  const rows = await sql`SELECT * FROM panel_special_rooms ORDER BY occurred_at DESC, id DESC`;
-  return rows.map((row) => mapActivation(row as Record<string, unknown>));
+  return listLibraryRows(sql, "panel_special_rooms");
 }
 
 export async function createSpecialRoom(input: SpecialRoomInput) {

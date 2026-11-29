@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Crown,
   Eye,
@@ -15,6 +15,7 @@ import {
 import { deleteSpecialRoomAction, toggleSpecialRoomAction } from "@/app/panel/actions";
 import { BulkVideosModal } from "@/components/panel/BulkVideosModal";
 import { SalaEspecialModal } from "@/components/panel/SalaEspecialModal";
+import { useVideoLibrary } from "@/components/panel/useVideoLibrary";
 import type { PanelSpecialRoom } from "@/lib/panel-data";
 import { youtubeThumbnailUrl, youtubeWatchUrl } from "@/lib/youtube";
 
@@ -33,11 +34,7 @@ export function SalaEspecialBoard({
 }) {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | "bulk" | PanelSpecialRoom | null>(null);
-  const [items, setItems] = useState(rooms);
-
-  useEffect(() => {
-    setItems(rooms);
-  }, [rooms]);
+  const { items, setItems, applySaved, applyDeleted } = useVideoLibrary(rooms);
 
   const visible = canManage ? items : items.filter((item) => item.enabled);
   const filtered = useMemo(() => {
@@ -174,7 +171,16 @@ export function SalaEspecialBoard({
                       <Pencil size={12} />
                       Editar
                     </button>
-                    <form action={async (formData) => { await toggleSpecialRoomAction(formData); }}>
+                    <form
+                      action={async (formData) => {
+                        setItems((current) =>
+                          current.map((row) =>
+                            row.id === item.id ? { ...row, enabled: !row.enabled } : row,
+                          ),
+                        );
+                        await toggleSpecialRoomAction(formData);
+                      }}
+                    >
                       <input type="hidden" name="id" value={item.id} />
                       <button
                         type="submit"
@@ -191,6 +197,7 @@ export function SalaEspecialBoard({
                     <form
                       action={async (formData) => {
                         if (!window.confirm(`¿Eliminar la sala ${item.title}?`)) return;
+                        applyDeleted(item.id);
                         await deleteSpecialRoomAction(formData);
                       }}
                     >
@@ -216,12 +223,7 @@ export function SalaEspecialBoard({
         <BulkVideosModal
           kind="sala"
           onClose={() => setDrawer(null)}
-          onSaved={(entries) => {
-            setItems((current) => {
-              const ids = new Set(current.map((item) => item.id));
-              return [...entries.filter((entry) => !ids.has(entry.id)), ...current];
-            });
-          }}
+          onSaved={(entries) => applySaved(entries)}
         />
       ) : null}
 
@@ -229,14 +231,7 @@ export function SalaEspecialBoard({
         <SalaEspecialModal
           room={drawer === "create" ? null : drawer}
           onClose={() => setDrawer(null)}
-          onSaved={(entry) => {
-            if (!entry) return;
-            setItems((current) =>
-              current.some((item) => item.id === entry.id)
-                ? current.map((item) => (item.id === entry.id ? entry : item))
-                : [entry, ...current],
-            );
-          }}
+          onSaved={(entry) => applySaved(entry)}
         />
       ) : null}
     </div>

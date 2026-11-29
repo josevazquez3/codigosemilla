@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -16,6 +16,7 @@ import {
 import { deleteActivationAction, toggleActivationAction } from "@/app/panel/actions";
 import { ActivacionModal } from "@/components/panel/ActivacionModal";
 import { BulkVideosModal } from "@/components/panel/BulkVideosModal";
+import { useVideoLibrary } from "@/components/panel/useVideoLibrary";
 import { images } from "@/lib/images";
 import type { PanelActivation } from "@/lib/panel-data";
 import { youtubeThumbnailUrl, youtubeWatchUrl } from "@/lib/youtube";
@@ -40,11 +41,7 @@ export function ActivacionesBoard({
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | "bulk" | PanelActivation | null>(null);
   const [blocked, setBlocked] = useState(false);
-  const [items, setItems] = useState(activations);
-
-  useEffect(() => {
-    setItems(activations);
-  }, [activations]);
+  const { items, setItems, applySaved, applyDeleted } = useVideoLibrary(activations);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -205,7 +202,16 @@ export function ActivacionesBoard({
                           <Pencil size={12} />
                           Editar
                         </button>
-                        <form action={async (formData) => { await toggleActivationAction(formData); }}>
+                        <form
+                          action={async (formData) => {
+                            setItems((current) =>
+                              current.map((row) =>
+                                row.id === item.id ? { ...row, enabled: !row.enabled } : row,
+                              ),
+                            );
+                            await toggleActivationAction(formData);
+                          }}
+                        >
                           <input type="hidden" name="id" value={item.id} />
                           <button
                             type="submit"
@@ -222,6 +228,7 @@ export function ActivacionesBoard({
                         <form
                           action={async (formData) => {
                             if (!window.confirm(`¿Eliminar el encuentro ${item.title}?`)) return;
+                            applyDeleted(item.id);
                             await deleteActivationAction(formData);
                           }}
                         >
@@ -259,12 +266,7 @@ export function ActivacionesBoard({
         <BulkVideosModal
           kind="encuentro"
           onClose={() => setDrawer(null)}
-          onSaved={(entries) => {
-            setItems((current) => {
-              const ids = new Set(current.map((item) => item.id));
-              return [...entries.filter((entry) => !ids.has(entry.id)), ...current];
-            });
-          }}
+          onSaved={(entries) => applySaved(entries)}
         />
       ) : null}
 
@@ -272,14 +274,7 @@ export function ActivacionesBoard({
         <ActivacionModal
           activation={drawer === "create" ? null : drawer}
           onClose={() => setDrawer(null)}
-          onSaved={(entry) => {
-            if (!entry) return;
-            setItems((current) =>
-              current.some((item) => item.id === entry.id)
-                ? current.map((item) => (item.id === entry.id ? entry : item))
-                : [entry, ...current],
-            );
-          }}
+          onSaved={(entry) => applySaved(entry)}
         />
       ) : null}
 

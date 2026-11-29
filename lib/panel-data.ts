@@ -378,42 +378,16 @@ function isSafeIdent(value: string) {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value);
 }
 
+function isUniqueError(error: unknown) {
+  const code =
+    error && typeof error === "object" && "code" in error ? String((error as { code?: string }).code) : "";
+  return code === "23505" || /unique|duplicate/i.test(String(error));
+}
+
 type SqlClient = NonNullable<ReturnType<typeof getSql>>;
 type VideoLibraryTable = "panel_activations" | "panel_special_rooms";
 
 async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
-  try {
-    await sql.query(`
-      DO $body$
-      DECLARE r record;
-      BEGIN
-        FOR r IN
-          SELECT c.conname AS name
-          FROM pg_constraint c
-          JOIN pg_class t ON c.conrelid = t.oid
-          JOIN pg_namespace n ON n.oid = t.relnamespace
-          WHERE n.nspname = 'public' AND t.relname = '${table}' AND c.contype = 'u'
-        LOOP
-          EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I', '${table}', r.name);
-        END LOOP;
-        FOR r IN
-          SELECT i.relname AS name
-          FROM pg_index x
-          JOIN pg_class t ON t.oid = x.indrelid
-          JOIN pg_class i ON i.oid = x.indexrelid
-          JOIN pg_namespace n ON n.oid = t.relnamespace
-          WHERE n.nspname = 'public' AND t.relname = '${table}'
-            AND x.indisunique AND NOT x.indisprimary
-        LOOP
-          EXECUTE format('DROP INDEX IF EXISTS public.%I', r.name);
-        END LOOP;
-      END
-      $body$
-    `);
-    return;
-  } catch {
-    // Si el bloque DO no corre, se intenta por nombre.
-  }
   const known = [
     `${table}_occurred_at_key`,
     `${table}_youtube_url_key`,
@@ -435,6 +409,11 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
         AND nsp.nspname = 'public'
         AND con.contype = 'u'
     `;
+    discovered = constraints as Array<{ name?: string }>;
+  } catch {
+    discovered = [];
+  }
+  try {
     const indexes = await sql`
       SELECT i.relname AS name
       FROM pg_index idx
@@ -446,9 +425,9 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
         AND idx.indisunique = TRUE
         AND idx.indisprimary = FALSE
     `;
-    discovered = [...constraints, ...indexes] as Array<{ name?: string }>;
+    discovered = [...discovered, ...(indexes as Array<{ name?: string }>)];
   } catch {
-    discovered = [];
+    // Seguir con los nombres conocidos.
   }
   const names = new Set(
     [...known, ...discovered.map((row) => String(row.name ?? ""))].filter(isSafeIdent),
@@ -1940,7 +1919,11 @@ export async function listActivations(): Promise<PanelActivation[]> {
   if (!sql) {
     return [...memory().activations].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
-  await ensurePanelSchema();
+  try {
+    await ensurePanelSchema();
+  } catch {
+    // Listar aunque falle una migración puntual.
+  }
   try {
     await ensureVideoLibraryOpen(sql, "panel_activations");
   } catch {
@@ -1961,6 +1944,34 @@ function videoLibraryEntry(input: ActivationInput): PanelActivation {
   };
 }
 
+async function insertLibraryRow(sql: SqlClient, table: VideoLibraryTable, input: ActivationInput) {
+  const title = input.title.trim();
+  const youtubeUrl = input.youtubeUrl.trim();
+  const occurredAt = input.occurredAt.slice(0, 10);
+  const enabled = input.enabled;
+  const insert = () =>
+    table === "panel_activations"
+      ? sql`
+          INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
+          VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
+          RETURNING *
+        `
+      : sql`
+          INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
+          VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
+          RETURNING *
+        `;
+  try {
+    const rows = await insert();
+    return mapActivation(rows[0] as Record<string, unknown>);
+  } catch (error) {
+    if (!isUniqueError(error)) throw error;
+    await ensureVideoLibraryOpen(sql, table);
+    const rows = await insert();
+    return mapActivation(rows[0] as Record<string, unknown>);
+  }
+}
+
 async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInput[]) {
   if (!inputs.length) return [] as PanelActivation[];
   const sql = getSql();
@@ -1975,52 +1986,20 @@ async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInp
     });
   }
   await ensurePanelSchema();
-  await ensureVideoLibraryOpen(sql, table);
-  const payload = JSON.stringify(
-    inputs.map((input) => ({
-      title: input.title.trim(),
-      youtubeUrl: input.youtubeUrl.trim(),
-      occurredAt: input.occurredAt.slice(0, 10),
-      enabled: input.enabled,
-    })),
-  );
-  const query = `
-    INSERT INTO ${table} (title, youtube_url, occurred_at, enabled)
-    SELECT
-      item->>'title',
-      item->>'youtubeUrl',
-      (item->>'occurredAt')::date,
-      COALESCE((item->>'enabled')::boolean, TRUE)
-    FROM json_array_elements($1::json) AS item
-    RETURNING *
-  `;
   try {
-    const rows = (await sql.query(query, [payload])) as Record<string, unknown>[];
-    return rows.map(mapActivation);
-  } catch {
     await ensureVideoLibraryOpen(sql, table);
-    const created: PanelActivation[] = [];
-    for (const input of inputs) {
-      const title = input.title.trim();
-      const youtubeUrl = input.youtubeUrl.trim();
-      const occurredAt = input.occurredAt.slice(0, 10);
-      const enabled = input.enabled;
-      const rows =
-        table === "panel_activations"
-          ? await sql`
-              INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
-              VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
-              RETURNING *
-            `
-          : await sql`
-              INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
-              VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
-              RETURNING *
-            `;
-      if (rows[0]) created.push(mapActivation(rows[0] as Record<string, unknown>));
-    }
-    return created;
+  } catch {
+    // Seguir guardando aunque falle un DROP puntual.
   }
+  const created: PanelActivation[] = [];
+  for (const input of inputs) {
+    try {
+      created.push(await insertLibraryRow(sql, table, input));
+    } catch {
+      // No cortar la tanda: el resto de videos se sigue guardando.
+    }
+  }
+  return created;
 }
 
 export async function createActivation(input: ActivationInput) {
@@ -2095,7 +2074,11 @@ export async function listSpecialRooms(): Promise<PanelSpecialRoom[]> {
   if (!sql) {
     return [...memory().specialRooms].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
-  await ensurePanelSchema();
+  try {
+    await ensurePanelSchema();
+  } catch {
+    // Listar aunque falle una migración puntual.
+  }
   try {
     await ensureVideoLibraryOpen(sql, "panel_special_rooms");
   } catch {

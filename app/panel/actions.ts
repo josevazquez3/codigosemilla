@@ -1253,7 +1253,7 @@ function activationFromForm(formData: FormData) {
 function videoSaveError(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message : String(error ?? "");
   if (/DATABASE_URL/i.test(message)) {
-    return "Falta DATABASE_URL en Vercel. Sin la base los videos no se pueden guardar.";
+    return "Falta la conexión a Neon en Vercel. Sin la base los videos no se pueden guardar.";
   }
   if (/23505|duplicate key|unique constraint/i.test(message)) {
     return "La base todavía no acepta varios videos con la misma fecha o URL. Recargá la página e intentá de nuevo.";

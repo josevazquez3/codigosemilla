@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
-import { neon } from "@neondatabase/serverless";
+import { getSql } from "@/lib/sql";
 import { formatDate, formatMoney } from "@/lib/panel-format";
 import { defaultSiteSettings, splitName, type SiteSettings } from "@/lib/site-settings";
 import { contactosFormulario } from "@/lib/contactos-formulario";
@@ -366,14 +366,6 @@ export function verifyPassword(password: string, stored: string) {
   const prev = Buffer.from(hash, "hex");
   if (prev.length !== next.length) return false;
   return timingSafeEqual(prev, next);
-}
-
-function getSql() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  return neon(url, {
-    fetchOptions: { cache: "no-store" },
-  });
 }
 
 function isSafeIdent(value: string) {
@@ -2117,7 +2109,7 @@ async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInp
   const sql = getSql();
   if (!sql) {
     if (process.env.VERCEL) {
-      throw new Error("DATABASE_URL no está configurada en producción. Los videos no se pueden guardar.");
+      throw new Error("Falta la conexión a Neon en Vercel (DATABASE_URL).");
     }
     const bucket = table === "panel_activations" ? memory().activations : memory().specialRooms;
     const key = table === "panel_activations" ? "activations" : "specialRooms";

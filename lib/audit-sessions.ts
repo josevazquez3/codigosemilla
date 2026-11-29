@@ -1,6 +1,6 @@
-import { neon } from "@neondatabase/serverless";
 import type { AuditSessionRow } from "@/lib/audit-types";
 import { createUser, findUserByEmail, listUsers } from "@/lib/panel-data";
+import { getSql } from "@/lib/sql";
 
 export type { AuditModuleVisit, AuditSessionRow, AuditVideoOpen } from "@/lib/audit-types";
 export { sessionTotals } from "@/lib/audit-types";
@@ -39,14 +39,6 @@ type AuditMemory = {
 };
 
 const g = globalThis as typeof globalThis & { __gvAudit?: AuditMemory };
-
-function getSql() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  return neon(url, {
-    fetchOptions: { cache: "no-store" },
-  });
-}
 
 function memory() {
   if (!g.__gvAudit) {

@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
-import { neon } from "@neondatabase/serverless";
 import { getUserById, listUsers, logAudit } from "@/lib/panel-data";
+import { getSql } from "@/lib/sql";
 import {
   centsFromPesos,
   createPreapproval,
@@ -100,14 +100,6 @@ type Memory = {
 };
 
 const g = globalThis as typeof globalThis & { __gvSubscriptions?: Memory };
-
-function getSql() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  return neon(url, {
-    fetchOptions: { cache: "no-store" },
-  });
-}
 
 function iso(date = new Date()) {
   return date.toISOString();

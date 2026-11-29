@@ -1,13 +1,5 @@
-import { neon } from "@neondatabase/serverless";
 import { faqs as fallbackFaqs, testimonials as fallbackTestimonials } from "./content";
-
-function getSql() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  return neon(url, {
-    fetchOptions: { cache: "no-store" },
-  });
-}
+import { getSql } from "@/lib/sql";
 
 export async function ensureSchema() {
   const sql = getSql();

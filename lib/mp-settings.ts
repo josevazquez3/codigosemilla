@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { getSql } from "@/lib/sql";
 
 function siteUrl() {
   const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -43,14 +43,6 @@ const KEYS = {
   accountEmail: "mpAccountEmail",
   accountId: "mpAccountId",
 } as const;
-
-function getSql() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  return neon(url, {
-    fetchOptions: { cache: "no-store" },
-  });
-}
 
 function emptySecrets(): MercadoPagoSecrets {
   return {

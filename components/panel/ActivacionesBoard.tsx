@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
+  Layers,
   Pencil,
   Plus,
   Search,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { deleteActivationAction, toggleActivationAction } from "@/app/panel/actions";
 import { ActivacionModal } from "@/components/panel/ActivacionModal";
+import { BulkVideosModal } from "@/components/panel/BulkVideosModal";
 import { images } from "@/lib/images";
 import type { PanelActivation } from "@/lib/panel-data";
 import { youtubeThumbnailUrl, youtubeWatchUrl } from "@/lib/youtube";
@@ -36,7 +38,7 @@ export function ActivacionesBoard({
   blockedMessage?: string;
 }) {
   const [query, setQuery] = useState("");
-  const [drawer, setDrawer] = useState<"create" | PanelActivation | null>(null);
+  const [drawer, setDrawer] = useState<"create" | "bulk" | PanelActivation | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [items, setItems] = useState(activations);
 
@@ -88,14 +90,24 @@ export function ActivacionesBoard({
           />
         </label>
         {canManage ? (
-          <button
-            type="button"
-            onClick={() => setDrawer("create")}
-            className="inline-flex items-center gap-2 rounded-full bg-[#4f7a58] px-5 py-3 text-[11px] tracking-[0.14em] text-white uppercase hover:bg-[#2d4739]"
-          >
-            <Plus size={16} />
-            Agregar encuentro
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setDrawer("create")}
+              className="inline-flex items-center gap-2 rounded-full bg-[#4f7a58] px-5 py-3 text-[11px] tracking-[0.14em] text-white uppercase hover:bg-[#2d4739]"
+            >
+              <Plus size={16} />
+              Agregar encuentro
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawer("bulk")}
+              className="inline-flex items-center gap-2 rounded-full bg-[#e07a3d] px-5 py-3 text-[11px] tracking-[0.14em] text-white uppercase hover:bg-[#c45c26]"
+            >
+              <Layers size={16} />
+              Carga masiva videos
+            </button>
+          </>
         ) : null}
       </div>
 
@@ -241,7 +253,20 @@ export function ActivacionesBoard({
         </div>
       )}
 
-      {drawer && canManage ? (
+      {canManage && drawer === "bulk" ? (
+        <BulkVideosModal
+          kind="encuentro"
+          onClose={() => setDrawer(null)}
+          onSaved={(entries) => {
+            setItems((current) => {
+              const ids = new Set(current.map((item) => item.id));
+              return [...entries.filter((entry) => !ids.has(entry.id)), ...current];
+            });
+          }}
+        />
+      ) : null}
+
+      {drawer && drawer !== "bulk" && canManage ? (
         <ActivacionModal
           activation={drawer === "create" ? null : drawer}
           onClose={() => setDrawer(null)}

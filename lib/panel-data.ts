@@ -377,33 +377,63 @@ function isSafeIdent(value: string) {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value);
 }
 
-async function dropUniqueConstraints(
-  sql: NonNullable<ReturnType<typeof getSql>>,
-  table: "panel_activations" | "panel_special_rooms",
-) {
-  const constraints = await sql`
+type SqlClient = NonNullable<ReturnType<typeof getSql>>;
+type VideoLibraryTable = "panel_activations" | "panel_special_rooms";
+
+async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
+  const known = [
+    `${table}_occurred_at_key`,
+    `${table}_youtube_url_key`,
+    `${table}_title_key`,
+    `${table}_occurred_at_youtube_url_key`,
+    `${table}_occurred_at_idx`,
+    `${table}_youtube_url_idx`,
+    `${table}_occurred_at_uidx`,
+    `${table}_youtube_url_uidx`,
+  ];
+  const discovered = await sql`
     SELECT con.conname AS name
     FROM pg_constraint con
     JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
     WHERE rel.relname = ${table}
+      AND nsp.nspname = 'public'
       AND con.contype = 'u'
+    UNION
+    SELECT i.relname AS name
+    FROM pg_index idx
+    JOIN pg_class t ON t.oid = idx.indrelid
+    JOIN pg_class i ON i.oid = idx.indexrelid
+    JOIN pg_namespace nsp ON nsp.oid = t.relnamespace
+    WHERE t.relname = ${table}
+      AND nsp.nspname = 'public'
+      AND idx.indisunique = TRUE
+      AND idx.indisprimary = FALSE
   `;
-  for (const row of constraints as Array<{ name?: string }>) {
-    const name = String(row.name ?? "");
-    if (!isSafeIdent(name)) continue;
-    await sql.query(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name}`);
+  const names = new Set(
+    [...known, ...discovered.map((row) => String((row as { name?: string }).name ?? ""))].filter(isSafeIdent),
+  );
+  for (const name of names) {
+    try {
+      await sql.query(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name}`);
+    } catch {
+      // El nombre puede ser índice y no constraint.
+    }
+    try {
+      await sql.query(`DROP INDEX IF EXISTS ${name}`);
+    } catch {
+      // Ya se eliminó junto con la constraint.
+    }
   }
-  const indexes = await sql`
-    SELECT indexname AS name
-    FROM pg_indexes
-    WHERE tablename = ${table}
-      AND indexdef ILIKE '%UNIQUE%'
-      AND indexname NOT ILIKE '%pkey%'
-  `;
-  for (const row of indexes as Array<{ name?: string }>) {
-    const name = String(row.name ?? "");
-    if (!isSafeIdent(name)) continue;
-    await sql.query(`DROP INDEX IF EXISTS ${name}`);
+}
+
+async function ensureVideoLibraryOpen(sql: SqlClient, table: VideoLibraryTable) {
+  await dropUniqueConstraints(sql, table);
+  const indexName = `${table}_occurred_at_id_idx`;
+  if (isSafeIdent(indexName)) {
+    await sql.query(
+      `CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} (occurred_at DESC, id DESC)`,
+    );
   }
 }
 
@@ -900,7 +930,11 @@ async function ensurePanelSchema() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
-  await dropUniqueConstraints(sql, "panel_activations");
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_activations");
+  } catch {
+    // La biblioteca debe quedar usable aunque falle un DROP puntual.
+  }
   await sql`
     CREATE TABLE IF NOT EXISTS panel_activation_permissions (
       id SERIAL PRIMARY KEY,
@@ -927,7 +961,11 @@ async function ensurePanelSchema() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
-  await dropUniqueConstraints(sql, "panel_special_rooms");
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_special_rooms");
+  } catch {
+    // La biblioteca debe quedar usable aunque falle un DROP puntual.
+  }
   await sql`
     CREATE TABLE IF NOT EXISTS panel_payment_receipts (
       id SERIAL PRIMARY KEY,
@@ -1841,8 +1879,8 @@ export async function listActivations(): Promise<PanelActivation[]> {
   return rows.map((row) => mapActivation(row as Record<string, unknown>));
 }
 
-export async function createActivation(input: ActivationInput) {
-  const entry: PanelActivation = {
+function videoLibraryEntry(input: ActivationInput): PanelActivation {
+  return {
     id: 0,
     title: input.title.trim(),
     youtubeUrl: input.youtubeUrl.trim(),
@@ -1850,30 +1888,60 @@ export async function createActivation(input: ActivationInput) {
     enabled: input.enabled,
     createdAt: iso(),
   };
+}
+
+async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInput[]) {
+  if (!inputs.length) return [] as PanelActivation[];
   const sql = getSql();
   if (!sql) {
-    entry.id = nextId(memory(), "activations");
-    memory().activations.unshift(entry);
-    return entry;
+    const bucket = table === "panel_activations" ? memory().activations : memory().specialRooms;
+    const key = table === "panel_activations" ? "activations" : "specialRooms";
+    return inputs.map((input) => {
+      const entry = videoLibraryEntry(input);
+      entry.id = nextId(memory(), key);
+      bucket.unshift(entry);
+      return entry;
+    });
   }
   await ensurePanelSchema();
+  await ensureVideoLibraryOpen(sql, table);
+  const payload = JSON.stringify(
+    inputs.map((input) => ({
+      title: input.title.trim(),
+      youtubeUrl: input.youtubeUrl.trim(),
+      occurredAt: input.occurredAt.slice(0, 10),
+      enabled: input.enabled,
+    })),
+  );
+  const query = `
+    INSERT INTO ${table} (title, youtube_url, occurred_at, enabled)
+    SELECT
+      item->>'title',
+      item->>'youtubeUrl',
+      (item->>'occurredAt')::date,
+      COALESCE((item->>'enabled')::boolean, TRUE)
+    FROM json_array_elements($1::json) AS item
+    RETURNING *
+  `;
   try {
-    const rows = await sql`
-      INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
-      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-      RETURNING *
-    `;
-    return mapActivation(rows[0] as Record<string, unknown>);
+    const rows = (await sql.query(query, [payload])) as Record<string, unknown>[];
+    return rows.map(mapActivation);
   } catch (error) {
     if (!/unique|duplicate/i.test(String(error))) throw error;
-    await dropUniqueConstraints(sql, "panel_activations");
-    const rows = await sql`
-      INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
-      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-      RETURNING *
-    `;
-    return mapActivation(rows[0] as Record<string, unknown>);
+    await ensureVideoLibraryOpen(sql, table);
+    const rows = (await sql.query(query, [payload])) as Record<string, unknown>[];
+    return rows.map(mapActivation);
   }
+}
+
+export async function createActivation(input: ActivationInput) {
+  const [entry] = await insertLibraryRows("panel_activations", [input]);
+  if (!entry) throw new Error("No se pudo guardar el encuentro.");
+  return entry;
+}
+
+export async function createActivationsBulk(inputs: ActivationInput[]) {
+  return insertLibraryRows("panel_activations", inputs);
 }
 
 export async function updateActivation(id: number, input: ActivationInput) {
@@ -1939,38 +2007,13 @@ export async function listSpecialRooms(): Promise<PanelSpecialRoom[]> {
 }
 
 export async function createSpecialRoom(input: SpecialRoomInput) {
-  const entry: PanelSpecialRoom = {
-    id: 0,
-    title: input.title.trim(),
-    youtubeUrl: input.youtubeUrl.trim(),
-    occurredAt: input.occurredAt.slice(0, 10),
-    enabled: input.enabled,
-    createdAt: iso(),
-  };
-  const sql = getSql();
-  if (!sql) {
-    entry.id = nextId(memory(), "specialRooms");
-    memory().specialRooms.unshift(entry);
-    return entry;
-  }
-  await ensurePanelSchema();
-  try {
-    const rows = await sql`
-      INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
-      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-      RETURNING *
-    `;
-    return mapActivation(rows[0] as Record<string, unknown>);
-  } catch (error) {
-    if (!/unique|duplicate/i.test(String(error))) throw error;
-    await dropUniqueConstraints(sql, "panel_special_rooms");
-    const rows = await sql`
-      INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
-      VALUES (${entry.title}, ${entry.youtubeUrl}, ${entry.occurredAt}, ${entry.enabled})
-      RETURNING *
-    `;
-    return mapActivation(rows[0] as Record<string, unknown>);
-  }
+  const [entry] = await insertLibraryRows("panel_special_rooms", [input]);
+  if (!entry) throw new Error("No se pudo guardar la sala.");
+  return entry;
+}
+
+export async function createSpecialRoomsBulk(inputs: SpecialRoomInput[]) {
+  return insertLibraryRows("panel_special_rooms", inputs);
 }
 
 export async function updateSpecialRoom(id: number, input: SpecialRoomInput) {

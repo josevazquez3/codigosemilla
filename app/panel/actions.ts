@@ -30,7 +30,9 @@ import {
   upsertManualPayment,
   deleteManualPayment,
   createActivation,
+  createActivationsBulk,
   createSpecialRoom,
+  createSpecialRoomsBulk,
   createBitacoraEntries,
   createBitacoraEntry,
   createZoomMeeting,
@@ -66,10 +68,13 @@ import {
   updateEventStatus,
   updateUser,
   updateUserPassword,
+  type ActivationInput,
   type ApplicationStatus,
   type BankMovementInput,
   type DueStatus,
   type EventStatus,
+  type PanelActivation,
+  type PanelSpecialRoom,
   type UserRole,
   type UserStatus,
 } from "@/lib/panel-data";
@@ -1162,6 +1167,80 @@ export async function fetchYouTubeTitleAction(url: string) {
   return { ok: true, title };
 }
 
+const VIDEO_BULK_LIMIT = 500;
+
+export async function fetchYouTubeTitlesAction(urls: string[]) {
+  await actor();
+  const unique = [...new Set(urls.map((url) => youtubeWatchUrl(url)).filter(isYouTubeUrl))].slice(
+    0,
+    VIDEO_BULK_LIMIT,
+  );
+  const items: Array<{ url: string; title: string }> = [];
+  for (let index = 0; index < unique.length; index += 8) {
+    const chunk = unique.slice(index, index + 8);
+    const part = await Promise.all(
+      chunk.map(async (url) => ({
+        url,
+        title: await fetchYouTubeTitle(url),
+      })),
+    );
+    items.push(...part);
+  }
+  return { ok: true, items };
+}
+
+type BulkVideoPayload = {
+  youtubeUrl: string;
+  title: string;
+  occurredAt: string;
+};
+
+function parseBulkVideoPayload(formData: FormData): BulkVideoPayload[] {
+  const raw = text(formData, "items");
+  let parsed: unknown = [];
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const items: BulkVideoPayload[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const youtubeUrl = youtubeWatchUrl(String(rec.youtubeUrl ?? rec.url ?? "").trim());
+    if (!isYouTubeUrl(youtubeUrl) || seen.has(youtubeUrl)) continue;
+    seen.add(youtubeUrl);
+    items.push({
+      youtubeUrl,
+      title: String(rec.title ?? "").trim(),
+      occurredAt: String(rec.occurredAt ?? rec.date ?? "").trim().slice(0, 10),
+    });
+    if (items.length >= VIDEO_BULK_LIMIT) break;
+  }
+  return items;
+}
+
+async function completeBulkVideos(items: BulkVideoPayload[]) {
+  if (!items.length) return { error: "Agregá al menos un video con URL de YouTube." };
+  if (items.some((item) => !item.occurredAt)) {
+    return { error: "Completá la fecha de todos los videos." };
+  }
+  const inputs: ActivationInput[] = [];
+  for (const item of items) {
+    const title = item.title || (await fetchYouTubeTitle(item.youtubeUrl));
+    if (!title) return { error: `Completá el título de ${item.youtubeUrl}` };
+    inputs.push({
+      title,
+      youtubeUrl: item.youtubeUrl,
+      occurredAt: item.occurredAt,
+      enabled: true,
+    });
+  }
+  return { inputs };
+}
+
 function activationFromForm(formData: FormData) {
   return {
     title: text(formData, "title"),
@@ -1186,11 +1265,7 @@ export async function createActivationAction(formData: FormData) {
   let entry: Awaited<ReturnType<typeof createActivation>>;
   try {
     entry = await createActivation(input);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    if (/unique|duplicate/i.test(detail)) {
-      return { error: "Ese encuentro no se pudo guardar por un dato repetido. Probá otra fecha o URL." };
-    }
+  } catch {
     return { error: "No se pudo guardar el encuentro. Intentá de nuevo." };
   }
   await logAudit({
@@ -1202,6 +1277,29 @@ export async function createActivationAction(formData: FormData) {
   });
   refresh();
   return { ok: true, entry };
+}
+
+export async function createActivationsBulkAction(formData: FormData) {
+  const actorUser = await actor();
+  const completed = await completeBulkVideos(parseBulkVideoPayload(formData));
+  if ("error" in completed) return { error: completed.error, entries: [] as PanelActivation[] };
+  let entries: PanelActivation[] = [];
+  try {
+    entries = await createActivationsBulk(completed.inputs);
+  } catch {
+    return { error: "No se pudieron guardar los encuentros. Intentá de nuevo.", entries };
+  }
+  if (!entries.length) {
+    return { error: "No se pudo guardar ningún encuentro.", entries };
+  }
+  await logAudit({
+    actorEmail: actorUser.email,
+    action: "activation.bulk",
+    entityType: "activation",
+    detail: `Carga masiva de encuentros: ${entries.length} videos`,
+  });
+  refresh();
+  return { ok: true, entries, errors: [] as string[] };
 }
 
 export async function updateActivationAction(formData: FormData) {
@@ -1298,11 +1396,7 @@ export async function createSpecialRoomAction(formData: FormData) {
   let entry: Awaited<ReturnType<typeof createSpecialRoom>>;
   try {
     entry = await createSpecialRoom(input);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    if (/unique|duplicate/i.test(detail)) {
-      return { error: "Esa sala no se pudo guardar por un dato repetido. Probá otra fecha o URL." };
-    }
+  } catch {
     return { error: "No se pudo guardar la sala. Intentá de nuevo." };
   }
   await logAudit({
@@ -1314,6 +1408,29 @@ export async function createSpecialRoomAction(formData: FormData) {
   });
   refresh();
   return { ok: true, entry };
+}
+
+export async function createSpecialRoomsBulkAction(formData: FormData) {
+  const actorUser = await actor();
+  const completed = await completeBulkVideos(parseBulkVideoPayload(formData));
+  if ("error" in completed) return { error: completed.error, entries: [] as PanelSpecialRoom[] };
+  let entries: PanelSpecialRoom[] = [];
+  try {
+    entries = await createSpecialRoomsBulk(completed.inputs);
+  } catch {
+    return { error: "No se pudieron guardar las salas. Intentá de nuevo.", entries };
+  }
+  if (!entries.length) {
+    return { error: "No se pudo guardar ninguna sala.", entries };
+  }
+  await logAudit({
+    actorEmail: actorUser.email,
+    action: "specialRoom.bulk",
+    entityType: "specialRoom",
+    detail: `Carga masiva de sala especial: ${entries.length} videos`,
+  });
+  refresh();
+  return { ok: true, entries, errors: [] as string[] };
 }
 
 export async function updateSpecialRoomAction(formData: FormData) {

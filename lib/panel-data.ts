@@ -2,6 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { neon } from "@neondatabase/serverless";
 import { formatDate, formatMoney } from "@/lib/panel-format";
 import { defaultSiteSettings, splitName, type SiteSettings } from "@/lib/site-settings";
+import { contactosFormulario } from "@/lib/contactos-formulario";
 import { padron as seedPadronPeople } from "@/lib/padron";
 
 export { formatDate, formatMoney };
@@ -381,6 +382,38 @@ type SqlClient = NonNullable<ReturnType<typeof getSql>>;
 type VideoLibraryTable = "panel_activations" | "panel_special_rooms";
 
 async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
+  try {
+    await sql.query(`
+      DO $body$
+      DECLARE r record;
+      BEGIN
+        FOR r IN
+          SELECT c.conname AS name
+          FROM pg_constraint c
+          JOIN pg_class t ON c.conrelid = t.oid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = 'public' AND t.relname = '${table}' AND c.contype = 'u'
+        LOOP
+          EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I', '${table}', r.name);
+        END LOOP;
+        FOR r IN
+          SELECT i.relname AS name
+          FROM pg_index x
+          JOIN pg_class t ON t.oid = x.indrelid
+          JOIN pg_class i ON i.oid = x.indexrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = 'public' AND t.relname = '${table}'
+            AND x.indisunique AND NOT x.indisprimary
+        LOOP
+          EXECUTE format('DROP INDEX IF EXISTS public.%I', r.name);
+        END LOOP;
+      END
+      $body$
+    `);
+    return;
+  } catch {
+    // Si el bloque DO no corre, se intenta por nombre.
+  }
   const known = [
     `${table}_occurred_at_key`,
     `${table}_youtube_url_key`,
@@ -391,27 +424,34 @@ async function dropUniqueConstraints(sql: SqlClient, table: VideoLibraryTable) {
     `${table}_occurred_at_uidx`,
     `${table}_youtube_url_uidx`,
   ];
-  const discovered = await sql`
-    SELECT con.conname AS name
-    FROM pg_constraint con
-    JOIN pg_class rel ON rel.oid = con.conrelid
-    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-    WHERE rel.relname = ${table}
-      AND nsp.nspname = 'public'
-      AND con.contype = 'u'
-    UNION
-    SELECT i.relname AS name
-    FROM pg_index idx
-    JOIN pg_class t ON t.oid = idx.indrelid
-    JOIN pg_class i ON i.oid = idx.indexrelid
-    JOIN pg_namespace nsp ON nsp.oid = t.relnamespace
-    WHERE t.relname = ${table}
-      AND nsp.nspname = 'public'
-      AND idx.indisunique = TRUE
-      AND idx.indisprimary = FALSE
-  `;
+  let discovered: Array<{ name?: string }> = [];
+  try {
+    const constraints = await sql`
+      SELECT con.conname AS name
+      FROM pg_constraint con
+      JOIN pg_class rel ON rel.oid = con.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE rel.relname = ${table}
+        AND nsp.nspname = 'public'
+        AND con.contype = 'u'
+    `;
+    const indexes = await sql`
+      SELECT i.relname AS name
+      FROM pg_index idx
+      JOIN pg_class t ON t.oid = idx.indrelid
+      JOIN pg_class i ON i.oid = idx.indexrelid
+      JOIN pg_namespace nsp ON nsp.oid = t.relnamespace
+      WHERE t.relname = ${table}
+        AND nsp.nspname = 'public'
+        AND idx.indisunique = TRUE
+        AND idx.indisprimary = FALSE
+    `;
+    discovered = [...constraints, ...indexes] as Array<{ name?: string }>;
+  } catch {
+    discovered = [];
+  }
   const names = new Set(
-    [...known, ...discovered.map((row) => String((row as { name?: string }).name ?? ""))].filter(isSafeIdent),
+    [...known, ...discovered.map((row) => String(row.name ?? ""))].filter(isSafeIdent),
   );
   for (const name of names) {
     try {
@@ -1150,6 +1190,32 @@ async function ensurePanelSchema() {
   }
 
   await ensureBootstrapAdmins(sql);
+  await ensureContactosPadron(sql);
+}
+
+function phoneDigits(value: string) {
+  return value.replace(/\D/g, "");
+}
+
+async function ensureContactosPadron(sql: NonNullable<ReturnType<typeof getSql>>) {
+  const existing = await sql`SELECT first_name, last_name, phone FROM panel_padron`;
+  const phones = new Set(
+    existing.map((row) => phoneDigits(String(row.phone ?? ""))).filter((value) => value.length >= 6),
+  );
+  const names = new Set(
+    existing.map((row) => `${row.first_name}|${row.last_name}`.toLowerCase().trim()),
+  );
+  for (const person of contactosFormulario) {
+    const digits = phoneDigits(person.phone);
+    const nameKey = `${person.firstName}|${person.lastName}`.toLowerCase().trim();
+    if ((digits && phones.has(digits)) || names.has(nameKey)) continue;
+    await sql`
+      INSERT INTO panel_padron (first_name, last_name, dni, birth_date, email, phone, residence)
+      VALUES (${person.firstName}, ${person.lastName}, ${person.dni}, ${person.birthDate}, ${person.email}, ${person.phone}, ${person.residence})
+    `;
+    if (digits) phones.add(digits);
+    names.add(nameKey);
+  }
 }
 
 async function ensureBootstrapAdmins(
@@ -1875,6 +1941,11 @@ export async function listActivations(): Promise<PanelActivation[]> {
     return [...memory().activations].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
   await ensurePanelSchema();
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_activations");
+  } catch {
+    // Seguir listando aunque falle un DROP.
+  }
   const rows = await sql`SELECT * FROM panel_activations ORDER BY occurred_at DESC, id DESC`;
   return rows.map((row) => mapActivation(row as Record<string, unknown>));
 }
@@ -1926,11 +1997,29 @@ async function insertLibraryRows(table: VideoLibraryTable, inputs: ActivationInp
   try {
     const rows = (await sql.query(query, [payload])) as Record<string, unknown>[];
     return rows.map(mapActivation);
-  } catch (error) {
-    if (!/unique|duplicate/i.test(String(error))) throw error;
+  } catch {
     await ensureVideoLibraryOpen(sql, table);
-    const rows = (await sql.query(query, [payload])) as Record<string, unknown>[];
-    return rows.map(mapActivation);
+    const created: PanelActivation[] = [];
+    for (const input of inputs) {
+      const title = input.title.trim();
+      const youtubeUrl = input.youtubeUrl.trim();
+      const occurredAt = input.occurredAt.slice(0, 10);
+      const enabled = input.enabled;
+      const rows =
+        table === "panel_activations"
+          ? await sql`
+              INSERT INTO panel_activations (title, youtube_url, occurred_at, enabled)
+              VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
+              RETURNING *
+            `
+          : await sql`
+              INSERT INTO panel_special_rooms (title, youtube_url, occurred_at, enabled)
+              VALUES (${title}, ${youtubeUrl}, ${occurredAt}, ${enabled})
+              RETURNING *
+            `;
+      if (rows[0]) created.push(mapActivation(rows[0] as Record<string, unknown>));
+    }
+    return created;
   }
 }
 
@@ -1958,6 +2047,11 @@ export async function updateActivation(id: number, input: ActivationInput) {
     return current;
   }
   await ensurePanelSchema();
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_activations");
+  } catch {
+    // Continuar el update aunque falle un DROP.
+  }
   await sql`
     UPDATE panel_activations
     SET
@@ -2002,6 +2096,11 @@ export async function listSpecialRooms(): Promise<PanelSpecialRoom[]> {
     return [...memory().specialRooms].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
   }
   await ensurePanelSchema();
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_special_rooms");
+  } catch {
+    // Seguir listando aunque falle un DROP.
+  }
   const rows = await sql`SELECT * FROM panel_special_rooms ORDER BY occurred_at DESC, id DESC`;
   return rows.map((row) => mapActivation(row as Record<string, unknown>));
 }
@@ -2030,6 +2129,11 @@ export async function updateSpecialRoom(id: number, input: SpecialRoomInput) {
     return current;
   }
   await ensurePanelSchema();
+  try {
+    await ensureVideoLibraryOpen(sql, "panel_special_rooms");
+  } catch {
+    // Continuar el update aunque falle un DROP.
+  }
   await sql`
     UPDATE panel_special_rooms
     SET
@@ -2734,10 +2838,18 @@ function defaultPadronEntries(): PadronInput[] {
       phone: "3516858246",
       residence: "Cordoba",
     },
+    ...contactosFormulario.map((person) => ({ ...person })),
   ];
   return [
     ...extras,
-    ...seedPadronPeople.map((person) => {
+    ...seedPadronPeople
+      .filter((person) => {
+        const full = person.name.trim().toLowerCase();
+        return !contactosFormulario.some(
+          (item) => `${item.firstName} ${item.lastName}`.trim().toLowerCase() === full,
+        );
+      })
+      .map((person) => {
       const names = splitName(person.name);
       return {
         firstName: names.nombres,

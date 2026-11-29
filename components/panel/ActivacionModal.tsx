@@ -94,7 +94,9 @@ export function ActivacionModal({
               <X size={18} />
             </button>
           </div>
-          <p className="mt-2 text-sm text-[#6f8a74]">Pegá una URL de YouTube y completá los datos.</p>
+          <p className="mt-2 text-sm text-[#6f8a74]">
+            Pegá una URL de YouTube y completá los datos. Este video queda solo en Encuentros.
+          </p>
         </div>
         <div className="grid gap-4 px-6 py-5">
           <label className="block space-y-2">

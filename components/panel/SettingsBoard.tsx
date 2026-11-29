@@ -183,9 +183,9 @@ export function SettingsBoard({
       </Card>
 
       <Card>
-        <SectionTitle icon={<Crown size={18} />} title="Sala especial — videos bloqueados">
-          Mensaje del popup cuando un Usuario Membresía hace clic en un video de otra sala
-          sin permiso.
+        <SectionTitle icon={<Crown size={18} />} title="Encuentros — videos bloqueados">
+          Mensaje del popup cuando un Usuario Membresía hace clic en un video de Encuentros
+          sin permiso. No aplica a Sala especial.
         </SectionTitle>
         <div className="mt-6">
           <CountedArea

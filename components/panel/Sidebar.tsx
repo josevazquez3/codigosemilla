@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -29,7 +30,7 @@ import {
   MessageSquare,
   Repeat,
 } from "lucide-react";
-import { Logo } from "@/components/ui/Logo";
+import { images } from "@/lib/images";
 import { navForRole, type PanelIcon } from "@/lib/panel-nav";
 import type { SessionUser } from "@/lib/session";
 
@@ -106,9 +107,16 @@ export function Sidebar({ user, mobileOpen, onClose }: SidebarProps) {
       >
         <div className="border-b border-white/10 px-6 py-6">
           <Link href="/panel" onClick={onClose} className="flex flex-col items-center text-white">
-            <Logo compact />
-            <p className="mt-3 text-[11px] tracking-[0.28em] text-white/80 uppercase">
-              Conciencia Estelar
+            <Image
+              src={images.logoMenu}
+              alt="Guadalupe Vázquez"
+              width={202}
+              height={162}
+              className="h-32 w-auto"
+              priority
+            />
+            <p className="mt-1 text-[11px] tracking-[0.28em] text-white/80 uppercase">
+              Código Semilla
             </p>
           </Link>
         </div>

@@ -97,19 +97,19 @@ export const panelNav: PanelNavItem[] = [
     href: "/panel/activaciones",
     label: "Encuentros",
     icon: "sparkles",
-    description: "Biblioteca de encuentros y grabaciones.",
+    description: "Biblioteca propia de encuentros. No se mezcla con Sala especial.",
   },
   {
     href: "/panel/sala-especial",
     label: "Sala Especial",
     icon: "crown",
-    description: "Biblioteca de sala especial y grabaciones.",
+    description: "Biblioteca propia de sala especial. No se mezcla con Encuentros.",
   },
   {
     href: "/panel/permisos-sala-especial",
-    label: "Permisos Sala Especial",
+    label: "Permisos Encuentros",
     icon: "lock",
-    description: "Habilitá videos de Encuentros a Usuarios Membresía, por padrón.",
+    description: "Habilitá videos de Encuentros a Usuarios Membresía. No incluye Sala especial.",
   },
   {
     href: "/panel/quiero-unirme",

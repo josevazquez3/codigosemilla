@@ -88,13 +88,16 @@ export function SalaEspecialModal({
         <div className="px-6 pt-6">
           <div className="flex items-start justify-between gap-4">
             <h2 className="font-heading text-3xl text-primary uppercase">
-              {room ? "Editar sala de membresía" : "Agregar sala de membresía"}
+              {room ? "Editar sala especial" : "Agregar sala especial"}
             </h2>
             <button type="button" onClick={onClose} className="text-[#6f8a74] hover:text-primary" aria-label="Cerrar">
               <X size={18} />
             </button>
           </div>
-          <p className="mt-2 text-sm text-[#6f8a74]">Pegá una URL de YouTube y completá los datos.</p>
+          <p className="mt-2 text-sm text-[#6f8a74]">
+            Pegá una URL de YouTube y completá título y fecha. Este video queda solo en Sala
+            especial, no en Encuentros. Podés repetir la misma fecha en varios videos.
+          </p>
         </div>
         <div className="grid gap-4 px-6 py-5">
           <label className="block space-y-2">

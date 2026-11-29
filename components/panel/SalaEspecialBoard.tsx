@@ -61,7 +61,9 @@ export function SalaEspecialBoard({
         </div>
         <div>
           <h1 className="font-heading text-4xl text-primary uppercase md:text-5xl">Sala Especial</h1>
-          <p className="mt-2 text-sm text-primary/80">Biblioteca de sala especial y grabaciones.</p>
+          <p className="mt-2 text-sm text-primary/80">
+            Biblioteca propia de Sala especial. Estos videos no se mezclan con Encuentros.
+          </p>
         </div>
       </div>
 
@@ -105,8 +107,9 @@ export function SalaEspecialBoard({
               <p>Todavía no hay salas en la biblioteca.</p>
               {canManage ? (
                 <p className="mt-1">
-                  Usá <strong className="font-medium text-primary">Agregar sala</strong> para
-                  cargar la primera.
+                  Usá <strong className="font-medium text-primary">Agregar sala</strong> o{" "}
+                  <strong className="font-medium text-primary">Carga masiva videos</strong> para
+                  cargar la primera. Podés usar la misma fecha o fechas distintas.
                 </p>
               ) : null}
             </>
@@ -139,7 +142,7 @@ export function SalaEspecialBoard({
                   ) : null}
                   <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10px] tracking-[0.14em] text-primary uppercase shadow-sm">
                     <span className="inline-block h-2 w-2 rounded-sm bg-[#e11d48]" />
-                    YouTube
+                    Sala especial
                   </span>
                   <div className="absolute right-3 -bottom-5 flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-[#2d4739] text-[#e8f3e3] shadow-sm">
                     <Crown size={18} />

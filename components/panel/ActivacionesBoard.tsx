@@ -73,7 +73,9 @@ export function ActivacionesBoard({
           </div>
           <div>
             <h1 className="font-heading text-4xl text-primary uppercase md:text-5xl">Encuentros</h1>
-            <p className="mt-2 text-sm text-primary/80">Biblioteca de encuentros y grabaciones</p>
+            <p className="mt-2 text-sm text-primary/80">
+              Biblioteca propia de Encuentros. Estos videos no se mezclan con Sala especial.
+            </p>
           </div>
         </div>
       </div>
@@ -157,7 +159,7 @@ export function ActivacionesBoard({
                   ) : null}
                   <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10px] tracking-[0.14em] text-primary uppercase shadow-sm">
                     <span className="inline-block h-2 w-2 rounded-sm bg-[#e11d48]" />
-                    YouTube
+                    Encuentro
                   </span>
                   <img
                     src={images.portrait}

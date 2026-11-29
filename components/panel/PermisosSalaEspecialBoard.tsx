@@ -67,10 +67,11 @@ export function PermisosSalaEspecialBoard({
         </div>
         <div>
           <h1 className="font-heading text-4xl text-primary uppercase md:text-5xl">
-            Permisos Sala Especial
+            Permisos Encuentros
           </h1>
           <p className="mt-2 text-sm text-primary/80">
-            Habilitá videos de Encuentros a Usuarios Membresía (checklist por rol).
+            Habilitá videos de Encuentros a Usuarios Membresía. Los de Sala especial se cargan
+            aparte y no aparecen acá.
           </p>
         </div>
       </div>

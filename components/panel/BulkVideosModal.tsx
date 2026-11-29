@@ -164,6 +164,9 @@ export function BulkVideosModal({
               {isEncuentro ? "Carga masiva de encuentros" : "Carga masiva de sala especial"}
             </h2>
             <p className="mt-2 text-sm text-[#6f8a74]">
+              {isEncuentro
+                ? "Estos videos se guardan solo en Encuentros, no en Sala especial. "
+                : "Estos videos se guardan solo en Sala especial, no en Encuentros. "}
               Pegá varias URLs de YouTube o completá las filas. Podés usar la misma fecha o fechas
               distintas. Cada video necesita título y fecha.
             </p>

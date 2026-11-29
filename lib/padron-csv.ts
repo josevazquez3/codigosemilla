@@ -16,7 +16,20 @@ function parseBirthDate(value: string) {
     return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const serial = Math.floor(Number(trimmed));
+    if (serial >= 15000 && serial <= 60000) {
+      return new Date(Date.UTC(1899, 11, 30) + serial * 86400000).toISOString().slice(0, 10);
+    }
+  }
   return trimmed;
+}
+
+function splitFullName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return { firstName: parts[0] ?? "", lastName: "" };
+  if (parts.length === 2) return { firstName: parts[0], lastName: parts[1] };
+  return { firstName: parts.slice(0, 2).join(" "), lastName: parts.slice(2).join(" ") };
 }
 
 export function parsePadronCsv(text: string): PadronInput[] {
@@ -28,24 +41,40 @@ export function parsePadronCsv(text: string): PadronInput[] {
 
   const first = index(["nombres", "nombre", "firstname"]);
   const last = index(["apellidos", "apellido", "lastname"]);
+  const full = index(["nombreyapellido", "nombreyapellidos", "nombresyapellidos", "nombrecompleto"]);
   const dni = index(["dniopasaporte", "dni", "pasaporte", "documento"]);
   const birth = index(["fechadenacimiento", "nacimiento", "birthdate"]);
   const email = index(["correoelectronico", "email", "mail", "correo"]);
-  const phone = index(["ndecelular", "celular", "telefono", "phone"]);
+  const phone = index(["ndecelular", "celular", "telefono", "phone", "numerodetelefono"]);
   const residence = index(["lugarderesidencia", "residencia", "domicilio"]);
 
-  return lines.slice(1).map((line) => {
+  const seen = new Set<string>();
+  const rows: PadronInput[] = [];
+  for (const line of lines.slice(1)) {
     const cells = line.split(delimiter).map((cell) => cell.replace(/^"|"$/g, "").trim());
-    return {
-      firstName: first >= 0 ? cells[first] ?? "" : "",
-      lastName: last >= 0 ? cells[last] ?? "" : "",
+    let firstName = first >= 0 ? cells[first] ?? "" : "";
+    let lastName = last >= 0 ? cells[last] ?? "" : "";
+    if ((!firstName && !lastName) && full >= 0) {
+      const split = splitFullName(cells[full] ?? "");
+      firstName = split.firstName;
+      lastName = split.lastName;
+    }
+    const phoneValue = phone >= 0 ? cells[phone] ?? "" : "";
+    if (!firstName && !lastName && !phoneValue) continue;
+    const key = `${firstName}|${lastName}|${phoneValue.replace(/\D/g, "")}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      firstName,
+      lastName,
       dni: dni >= 0 ? cells[dni] ?? "" : "",
       birthDate: birth >= 0 ? parseBirthDate(cells[birth] ?? "") : "",
       email: email >= 0 ? cells[email] ?? "" : "",
-      phone: phone >= 0 ? cells[phone] ?? "" : "",
+      phone: phoneValue,
       residence: residence >= 0 ? cells[residence] ?? "" : "",
-    };
-  });
+    });
+  }
+  return rows;
 }
 
 export function padronToCsv(rows: Array<PadronInput & { id?: number }>) {

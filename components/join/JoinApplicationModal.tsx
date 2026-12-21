@@ -72,10 +72,6 @@ export function JoinApplicationModal({ onClose }: { onClose: () => void }) {
               </button>
             </div>
             <div className="grid gap-4 px-6 py-5">
-              <label className="flex items-center gap-3 text-sm text-primary">
-                <input type="checkbox" name="isSpecialRoom" className="h-4 w-4 accent-[#c4a35a]" />
-                Marca la tilde para Sala Especial
-              </label>
               <Field label="Nombres" name="firstName" required />
               <Field label="Apellidos" name="lastName" required />
               <label className="block space-y-2">

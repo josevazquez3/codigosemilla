@@ -421,8 +421,8 @@ function applicationFromForm(formData: FormData) {
     phone: text(formData, "phone"),
     birthDate: text(formData, "birthDate"),
     residence: text(formData, "residence"),
-    isEncuentros: formData.get("isEncuentros") === "on",
-    isSpecialRoom: formData.get("isSpecialRoom") === "on",
+    isEncuentros: true,
+    isSpecialRoom: true,
     interest: text(formData, "interest"),
     message: text(formData, "message"),
   };
@@ -511,11 +511,7 @@ export async function createUserFromApplicationAction(formData: FormData) {
     phone: application.phone,
     role: "Usuario Membresía",
     status: "active",
-    notes: application.isSpecialRoom
-      ? "Alta desde Quiero unirme · Membresía especial"
-      : application.isEncuentros
-        ? "Alta desde Quiero unirme · Encuentros"
-        : "Alta desde Quiero unirme",
+    notes: "Alta desde Quiero unirme",
   });
   await updateApplicationStatus(id, "accepted");
   await logAudit({

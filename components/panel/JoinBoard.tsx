@@ -27,8 +27,6 @@ import { formatDateTime } from "@/lib/panel-format";
 import type { PanelApplication, PanelUser } from "@/lib/panel-data";
 import { applyTemplate, whatsappUrl, type SiteSettings } from "@/lib/site-settings";
 
-type FilterKind = "all" | "especial" | "encuentros";
-
 export function JoinBoard({
   applications,
   users,
@@ -40,7 +38,6 @@ export function JoinBoard({
 }) {
   const [query, setQuery] = useState("");
   const [onlyUsers, setOnlyUsers] = useState(false);
-  const [kind, setKind] = useState<FilterKind>("all");
   const [selected, setSelected] = useState<Record<number, boolean>>({});
   const [drawer, setDrawer] = useState<"create" | PanelApplication | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -55,14 +52,12 @@ export function JoinBoard({
     return applications.filter((item) => {
       if (item.status === "accepted") return false;
       if (onlyUsers && !existingEmails.has(item.email)) return false;
-      if (kind === "especial" && !item.isSpecialRoom) return false;
-      if (kind === "encuentros" && !item.isEncuentros) return false;
       if (!value) return true;
       return `${item.firstName} ${item.lastName} ${item.name} ${item.dni} ${item.email} ${item.phone}`
         .toLowerCase()
         .includes(value);
     });
-  }, [applications, existingEmails, kind, onlyUsers, query]);
+  }, [applications, existingEmails, onlyUsers, query]);
 
   const selectedRows = filtered.filter((item) => selected[item.id]);
   const selectedCount = selectedRows.length;
@@ -86,8 +81,6 @@ export function JoinBoard({
       "Celular",
       "Mail",
       "Estado",
-      "Encuentros",
-      "Sala especial",
       "Residencia",
     ];
     const lines = [
@@ -101,8 +94,6 @@ export function JoinBoard({
           item.phone,
           item.email,
           statusLabel(item.status),
-          item.isEncuentros ? "Sí" : "No",
-          item.isSpecialRoom ? "Sí" : "No",
           item.residence,
         ]
           .map((value) => `"${String(value).replace(/"/g, '""')}"`)
@@ -160,22 +151,6 @@ export function JoinBoard({
           />
           Usuarios
         </label>
-        <button
-          type="button"
-          onClick={() => setKind((current) => (current === "especial" ? "all" : "especial"))}
-          className={`inline-flex items-center gap-2 text-sm ${kind === "especial" ? "font-medium text-primary" : "text-[#6f8a74]"}`}
-        >
-          <span className="h-3.5 w-3.5 rounded-sm bg-[#9ec4e8]" />
-          Usuario Membresía Especial
-        </button>
-        <button
-          type="button"
-          onClick={() => setKind((current) => (current === "encuentros" ? "all" : "encuentros"))}
-          className={`inline-flex items-center gap-2 text-sm ${kind === "encuentros" ? "font-medium text-primary" : "text-[#6f8a74]"}`}
-        >
-          <span className="h-3.5 w-3.5 rounded-sm bg-[#7dba7a]" />
-          Usuario Encuentros
-        </button>
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -264,7 +239,7 @@ export function JoinBoard({
                   return (
                     <tr
                       key={item.id}
-                      className={`border-b border-[#f0f5ee] ${rowTone(item, Boolean(selected[item.id]))}`}
+                      className={`border-b border-[#f0f5ee] ${rowTone(Boolean(selected[item.id]))}`}
                     >
                       <td className="px-4 py-4">
                         <input
@@ -382,11 +357,8 @@ function whatsappHref(item: PanelApplication, settings: SiteSettings) {
   );
 }
 
-function rowTone(item: PanelApplication, selected: boolean) {
-  if (selected) return "bg-[#e4efe8]";
-  if (item.isSpecialRoom) return "bg-[#eaf3fb]";
-  if (item.isEncuentros) return "bg-[#e8f3e3]";
-  return "bg-white";
+function rowTone(selected: boolean) {
+  return selected ? "bg-[#e4efe8]" : "bg-white";
 }
 
 function statusLabel(status: PanelApplication["status"]) {
@@ -485,24 +457,6 @@ function ApplicationModal({
           </button>
         </div>
         <div className="space-y-4 overflow-y-auto px-6 py-5">
-          <label className="flex items-center gap-3 rounded-2xl border border-[#d7e6d3] bg-white px-4 py-3 text-sm text-primary">
-            <input
-              type="checkbox"
-              name="isEncuentros"
-              defaultChecked={application?.isEncuentros}
-              className="h-4 w-4 accent-[#4f7a58]"
-            />
-            Usuario Encuentros
-          </label>
-          <label className="flex items-center gap-3 rounded-2xl border border-[#d7e6d3] bg-white px-4 py-3 text-sm text-primary">
-            <input
-              type="checkbox"
-              name="isSpecialRoom"
-              defaultChecked={application?.isSpecialRoom}
-              className="h-4 w-4 accent-[#4f7a58]"
-            />
-            Marca la tilde para Sala Especial
-          </label>
           <Field label="Nombres" name="firstName" defaultValue={application?.firstName} required />
           <Field label="Apellidos" name="lastName" defaultValue={application?.lastName} />
           <label className="block space-y-2">

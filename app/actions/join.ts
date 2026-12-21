@@ -33,7 +33,8 @@ export async function submitJoinApplicationAction(formData: FormData) {
       phone,
       birthDate,
       residence,
-      isSpecialRoom: formData.get("isSpecialRoom") === "on",
+      isEncuentros: true,
+      isSpecialRoom: true,
       interest: "Quiero unirme",
     });
   } catch {

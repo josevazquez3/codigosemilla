@@ -18,6 +18,7 @@ export type PanelIcon =
   | "log"
   | "sparkles"
   | "crown"
+  | "practice"
   | "inbox"
   | "repeat";
 
@@ -103,6 +104,25 @@ export const panelNav: PanelNavItem[] = [
     label: "Sala Especial",
     icon: "crown",
     description: "Biblioteca propia de sala especial. No se mezcla con Encuentros.",
+  },
+  {
+    label: "Ejercitar Conciencia",
+    icon: "practice",
+    description: "Propuestas diarias de audio, PDF y video para ejercitar la conciencia.",
+    children: [
+      {
+        href: "/panel/ejercitar-conciencia/configuracion",
+        label: "Configuración",
+        description: "Elegí fechas, horarios y propuestas de audio, PDF o video.",
+        icon: "settings",
+      },
+      {
+        href: "/panel/ejercitar-conciencia/propuesta-del-dia",
+        label: "Propuesta del Día",
+        description: "Audio, PDF o video programado para el día.",
+        icon: "calendar",
+      },
+    ],
   },
   {
     href: "/panel/quiero-unirme",
@@ -211,6 +231,7 @@ const membershipPaths = [
   "/panel/bitacora",
   "/panel/activaciones",
   "/panel/sala-especial",
+  "/panel/ejercitar-conciencia/propuesta-del-dia",
   "/panel/tesoreria/adjuntar-pago",
   "/panel/cobros/mis-suscripciones",
 ];
@@ -232,6 +253,7 @@ export function canAccessPath(role: PanelRole, path: string) {
   if (pathMatches(path, "/panel/cobros") && !pathMatches(path, "/panel/cobros/mis-suscripciones")) {
     return false;
   }
+  if (path === "/panel/ejercitar-conciencia") return true;
   return membershipPaths.some((prefix) => pathMatches(path, prefix));
 }
 

@@ -49,6 +49,10 @@ import {
   updateZoomMeeting,
   createPayment,
   createPaymentReceipt,
+  createConcienciaProposals,
+  deleteConcienciaProposal,
+  parseConcienciaKind,
+  updateConcienciaProposal,
   createUser,
   createUsersBulk,
   deleteUser,
@@ -97,6 +101,11 @@ function refresh() {
 function refreshVideos() {
   revalidatePath("/panel/activaciones");
   revalidatePath("/panel/sala-especial");
+}
+
+function refreshConciencia() {
+  revalidatePath("/panel/ejercitar-conciencia/configuracion");
+  revalidatePath("/panel/ejercitar-conciencia/propuesta-del-dia");
 }
 
 async function actor() {
@@ -1532,5 +1541,94 @@ export async function saveReceiptAction(formData: FormData) {
     detail: `Adjuntó un comprobante${amountCents ? ` de ${amountCents / 100}` : ""}`,
   });
   refresh();
+  return { ok: true };
+}
+
+function parseConcienciaSlots(raw: string) {
+  try {
+    const parsed = JSON.parse(raw) as Array<{ date?: string; time?: string }>;
+    return parsed
+      .map((slot) => ({ date: String(slot.date ?? "").slice(0, 10), time: String(slot.time ?? "") }))
+      .filter((slot) => slot.date && slot.time);
+  } catch {
+    return [];
+  }
+}
+
+export async function createConcienciaProposalAction(formData: FormData) {
+  const actorUser = await adminActor();
+  if ("error" in actorUser) return actorUser;
+  const kind = parseConcienciaKind(formData.get("kind"));
+  if (!kind) return { error: "Elegí audio, PDF o video." };
+  const url = text(formData, "url");
+  let title = text(formData, "title");
+  const slots = parseConcienciaSlots(text(formData, "slots"));
+  if (kind === "video") {
+    if (!isYouTubeUrl(url)) return { error: "Pegá una URL de YouTube válida." };
+    if (!title) title = await fetchYouTubeTitle(url);
+  } else if (kind === "audio") {
+    if (!isDriveUrl(url)) return { error: "Pegá un enlace de Google Drive con el audio." };
+    if (!title) title = await fetchLinkTitle(url);
+  } else if (!title && isDriveUrl(url)) {
+    title = await fetchLinkTitle(url);
+  }
+  if (!title) return { error: "Completá el título." };
+  const result = await createConcienciaProposals({ kind, title, url, slots });
+  if ("error" in result && result.error) return { error: result.error };
+  await logAudit({
+    actorEmail: actorUser.email,
+    action: "conciencia.create",
+    entityType: "conciencia",
+    detail: `Guardó propuesta ${kind}: ${title}`,
+  });
+  refreshConciencia();
+  return { ok: true, entries: result.entries ?? [] };
+}
+
+export async function updateConcienciaProposalAction(formData: FormData) {
+  const actorUser = await adminActor();
+  if ("error" in actorUser) return actorUser;
+  const id = Number(formData.get("id"));
+  if (!id) return { error: "Propuesta inválida." };
+  const kind = parseConcienciaKind(formData.get("kind"));
+  const url = text(formData, "url");
+  let title = text(formData, "title");
+  if (kind === "video" && url && !isYouTubeUrl(url)) return { error: "Pegá una URL de YouTube válida." };
+  if (kind === "audio" && url && !isDriveUrl(url)) return { error: "Pegá un enlace de Google Drive con el audio." };
+  if (!title && url) {
+    title = kind === "video" ? await fetchYouTubeTitle(url) : isDriveUrl(url) ? await fetchLinkTitle(url) : "";
+  }
+  const result = await updateConcienciaProposal(id, {
+    title,
+    url,
+    scheduledDate: text(formData, "scheduledDate"),
+    scheduledTime: text(formData, "scheduledTime"),
+  });
+  if ("error" in result && result.error) return { error: result.error };
+  await logAudit({
+    actorEmail: actorUser.email,
+    action: "conciencia.update",
+    entityType: "conciencia",
+    entityId: id,
+    detail: `Actualizó una propuesta de ${kind ?? "conciencia"}`,
+  });
+  refreshConciencia();
+  return { ok: true, entry: result.entry };
+}
+
+export async function deleteConcienciaProposalAction(formData: FormData) {
+  const actorUser = await adminActor();
+  if ("error" in actorUser) return actorUser;
+  const id = Number(formData.get("id"));
+  if (!id) return { error: "Propuesta inválida." };
+  await deleteConcienciaProposal(id);
+  await logAudit({
+    actorEmail: actorUser.email,
+    action: "conciencia.delete",
+    entityType: "conciencia",
+    entityId: id,
+    detail: "Eliminó una propuesta de Ejercitar Conciencia",
+  });
+  refreshConciencia();
   return { ok: true };
 }

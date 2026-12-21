@@ -155,6 +155,23 @@ export type PanelActivationPermission = {
   activationId: number;
 };
 
+export type ConcienciaKind = "audio" | "pdf" | "video";
+
+export type PanelConcienciaProposal = {
+  id: number;
+  kind: ConcienciaKind;
+  title: string;
+  url: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  createdAt: string;
+};
+
+export type ConcienciaSlot = {
+  date: string;
+  time: string;
+};
+
 export function isEventJoinOpen(deadline: string, now = new Date()) {
   if (!deadline) return true;
   const [year, month, day] = deadline.slice(0, 10).split("-").map(Number);
@@ -328,6 +345,7 @@ type Memory = {
   activations: PanelActivation[];
   specialRooms: PanelSpecialRoom[];
   activationPermissions: PanelActivationPermission[];
+  concienciaProposals: PanelConcienciaProposal[];
   settings: PanelSettings;
   ids: Record<string, number>;
 };
@@ -784,12 +802,14 @@ function memory(): Memory {
       activations: [],
       specialRooms: [],
       activationPermissions: [],
+      concienciaProposals: [],
       settings: defaultSettings(),
       ids: {},
     };
     seedMemory(store);
     g.__gvPanel = store;
   }
+  g.__gvPanel.concienciaProposals ??= [];
   g.__gvPanel.activationPermissions ??= [];
   g.__gvPanel.contactInquiries ??= [];
   g.__gvPanel.specialRooms ??= [];
@@ -1018,6 +1038,18 @@ async function migratePanelSchema() {
   `;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS panel_bitacora_url ON panel_bitacora (url)`;
   await sql`
+    CREATE TABLE IF NOT EXISTS panel_conciencia_proposals (
+      id SERIAL PRIMARY KEY,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      url TEXT NOT NULL,
+      scheduled_date DATE NOT NULL,
+      scheduled_time TEXT NOT NULL DEFAULT '09:00',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS panel_conciencia_proposals_date ON panel_conciencia_proposals (scheduled_date DESC, scheduled_time DESC, id DESC)`;
+  await sql`
     CREATE TABLE IF NOT EXISTS panel_contact_inquiries (
       id SERIAL PRIMARY KEY,
       first_name TEXT NOT NULL DEFAULT '',
@@ -1140,6 +1172,7 @@ async function migratePanelSchema() {
       activations: [],
       specialRooms: [],
       activationPermissions: [],
+      concienciaProposals: [],
       settings: defaultSettings(),
       ids: {},
     } as Memory;
@@ -2005,6 +2038,177 @@ export async function deleteBitacoraEntry(id: number) {
   }
   await ensurePanelSchema();
   await sql`DELETE FROM panel_bitacora WHERE id = ${id}`;
+}
+
+export function parseConcienciaKind(value: unknown): ConcienciaKind | null {
+  const kind = String(value ?? "").trim().toLowerCase();
+  if (kind === "audio" || kind === "pdf" || kind === "video") return kind;
+  return null;
+}
+
+export function argentinaToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export function formatConcienciaDate(value: string) {
+  const [year, month, day] = value.slice(0, 10).split("-");
+  if (!year || !month || !day) return value;
+  return `${day}/${month}/${year}`;
+}
+
+function normalizeTime(value: string) {
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return "";
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return "";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function mapConciencia(row: Record<string, unknown>): PanelConcienciaProposal {
+  return {
+    id: Number(row.id),
+    kind: parseConcienciaKind(row.kind) ?? "video",
+    title: String(row.title ?? ""),
+    url: String(row.url ?? ""),
+    scheduledDate: dateOnly(row.scheduled_date ?? row.scheduledDate),
+    scheduledTime: normalizeTime(String(row.scheduled_time ?? row.scheduledTime ?? "09:00")) || "09:00",
+    createdAt: iso(new Date(String(row.created_at ?? row.createdAt ?? Date.now()))),
+  };
+}
+
+function sortConciencia(a: PanelConcienciaProposal, b: PanelConcienciaProposal) {
+  return (
+    b.scheduledDate.localeCompare(a.scheduledDate) ||
+    b.scheduledTime.localeCompare(a.scheduledTime) ||
+    b.id - a.id
+  );
+}
+
+export async function listConcienciaProposals(options?: {
+  memberOnly?: boolean;
+}): Promise<PanelConcienciaProposal[]> {
+  const sql = getSql();
+  const today = argentinaToday();
+  if (!sql) {
+    const items = [...memory().concienciaProposals].sort(sortConciencia);
+    return options?.memberOnly ? items.filter((item) => item.scheduledDate === today) : items;
+  }
+  await ensurePanelSchema();
+  const rows = options?.memberOnly
+    ? await sql`
+        SELECT * FROM panel_conciencia_proposals
+        WHERE scheduled_date = ${today}
+        ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC
+      `
+    : await sql`
+        SELECT * FROM panel_conciencia_proposals
+        ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC
+      `;
+  return rows.map((row) => mapConciencia(row as Record<string, unknown>));
+}
+
+export async function getConcienciaProposal(id: number) {
+  const sql = getSql();
+  if (!sql) return memory().concienciaProposals.find((item) => item.id === id) ?? null;
+  await ensurePanelSchema();
+  const rows = await sql`SELECT * FROM panel_conciencia_proposals WHERE id = ${id} LIMIT 1`;
+  return rows[0] ? mapConciencia(rows[0] as Record<string, unknown>) : null;
+}
+
+export async function createConcienciaProposals(input: {
+  kind: ConcienciaKind;
+  title: string;
+  url: string;
+  slots: ConcienciaSlot[];
+}) {
+  const url = normalizeBitacoraUrl(input.url);
+  const title = input.title.trim();
+  const slots = input.slots
+    .map((slot) => ({
+      date: dateOnly(slot.date),
+      time: normalizeTime(slot.time),
+    }))
+    .filter((slot) => /^\d{4}-\d{2}-\d{2}$/.test(slot.date) && slot.time);
+  if (!url) return { error: "Completá la URL." };
+  if (!slots.length) return { error: "Elegí al menos una fecha y hora." };
+  const sql = getSql();
+  const created: PanelConcienciaProposal[] = [];
+  if (!sql) {
+    const store = memory();
+    for (const slot of slots) {
+      const entry: PanelConcienciaProposal = {
+        id: nextId(store, "concienciaProposals"),
+        kind: input.kind,
+        title,
+        url,
+        scheduledDate: slot.date,
+        scheduledTime: slot.time,
+        createdAt: iso(),
+      };
+      store.concienciaProposals.unshift(entry);
+      created.push(entry);
+    }
+    return { entries: created };
+  }
+  await ensurePanelSchema();
+  for (const slot of slots) {
+    const rows = await sql`
+      INSERT INTO panel_conciencia_proposals (kind, title, url, scheduled_date, scheduled_time)
+      VALUES (${input.kind}, ${title}, ${url}, ${slot.date}, ${slot.time})
+      RETURNING *
+    `;
+    if (rows[0]) created.push(mapConciencia(rows[0] as Record<string, unknown>));
+  }
+  return { entries: created };
+}
+
+export async function updateConcienciaProposal(
+  id: number,
+  patch: Partial<Pick<PanelConcienciaProposal, "title" | "url" | "scheduledDate" | "scheduledTime">>,
+) {
+  const current = await getConcienciaProposal(id);
+  if (!current) return { error: "No se encontró la propuesta." };
+  const next: PanelConcienciaProposal = {
+    ...current,
+    title: patch.title !== undefined ? patch.title.trim() : current.title,
+    url: patch.url !== undefined ? normalizeBitacoraUrl(patch.url) : current.url,
+    scheduledDate: patch.scheduledDate ? dateOnly(patch.scheduledDate) : current.scheduledDate,
+    scheduledTime: patch.scheduledTime ? normalizeTime(patch.scheduledTime) || current.scheduledTime : current.scheduledTime,
+  };
+  if (!next.url) return { error: "Completá la URL." };
+  const sql = getSql();
+  if (!sql) {
+    const item = memory().concienciaProposals.find((row) => row.id === id);
+    if (!item) return { error: "No se encontró la propuesta." };
+    Object.assign(item, next);
+    return { entry: item };
+  }
+  await ensurePanelSchema();
+  await sql`
+    UPDATE panel_conciencia_proposals
+    SET title = ${next.title},
+        url = ${next.url},
+        scheduled_date = ${next.scheduledDate},
+        scheduled_time = ${next.scheduledTime}
+    WHERE id = ${id}
+  `;
+  return { entry: next };
+}
+
+export async function deleteConcienciaProposal(id: number) {
+  const sql = getSql();
+  if (!sql) {
+    memory().concienciaProposals = memory().concienciaProposals.filter((item) => item.id !== id);
+    return;
+  }
+  await ensurePanelSchema();
+  await sql`DELETE FROM panel_conciencia_proposals WHERE id = ${id}`;
 }
 
 function dateOnly(value: unknown) {

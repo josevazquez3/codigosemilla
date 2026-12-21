@@ -154,28 +154,6 @@ export default function ExperienciasPage() {
                 </div>
               </Reveal>
             ) : null}
-            {experience.precio.ar !== "Consultar" ? (
-              <Reveal delay={0.2}>
-                <div className="mx-auto mb-10 grid max-w-3xl gap-4 sm:grid-cols-2">
-                  <div className="rounded-2xl border-2 border-[#5c3d2e] bg-gradient-to-br from-accent/10 to-primary/5 p-8 text-center">
-                    <p className="mb-2 text-sm font-bold uppercase tracking-[0.28em] text-[#5c3d2e] md:text-base">
-                      Argentina
-                    </p>
-                    <p className="font-heading text-4xl font-light text-foreground">
-                      {experience.precio.ar}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border-2 border-[#5c3d2e] bg-gradient-to-br from-primary/5 to-accent/10 p-8 text-center">
-                    <p className="mb-2 text-sm font-bold uppercase tracking-[0.28em] text-[#5c3d2e] md:text-base">
-                      Internacional
-                    </p>
-                    <p className="font-heading text-4xl font-light text-foreground">
-                      {experience.precio.intl}
-                    </p>
-                  </div>
-                </div>
-              </Reveal>
-            ) : null}
             <Reveal delay={0.25}>
               <div className="flex flex-col justify-center gap-4 sm:flex-row">
                 <ButtonLink href="/contacto" variant="gold">

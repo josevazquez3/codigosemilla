@@ -1,6 +1,6 @@
 export const SESSION_COOKIE = "gv_session";
 
-export type SessionRole = "Admin" | "Usuario" | "Usuario Membresía";
+export type SessionRole = "Admin" | "Usuario Membresía";
 
 export type SessionUser = {
   id?: number;
@@ -13,8 +13,7 @@ export type SessionUser = {
 export function parseSessionRole(value: unknown): SessionRole {
   const normalized = String(value ?? "").trim();
   if (/^admin(istrador)?$/i.test(normalized)) return "Admin";
-  if (/^usuario membres[ií]a$/i.test(normalized)) return "Usuario Membresía";
-  return "Usuario";
+  return "Usuario Membresía";
 }
 
 export function encodeSession(user: SessionUser) {

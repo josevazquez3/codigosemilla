@@ -30,15 +30,14 @@ function findBootstrapAdmin(email: string, password: string) {
   );
 }
 
-export type UserRole = "Admin" | "Usuario" | "Usuario Membresía";
+export type UserRole = "Admin" | "Usuario Membresía";
 
-export const USER_ROLES: UserRole[] = ["Admin", "Usuario", "Usuario Membresía"];
+export const USER_ROLES: UserRole[] = ["Admin", "Usuario Membresía"];
 
 export function parseRole(value: string): UserRole {
   const normalized = value.trim();
   if (/^admin(istrador)?$/i.test(normalized)) return "Admin";
-  if (/^usuario membres[ií]a$/i.test(normalized)) return "Usuario Membresía";
-  return "Usuario";
+  return "Usuario Membresía";
 }
 export type UserStatus = "active" | "invited" | "suspended";
 export type EventStatus = "draft" | "open" | "closed" | "cancelled";
@@ -569,7 +568,7 @@ function seedMemory(store: Memory) {
     id: nextId(store, "users"),
     email: "martin@correo.com",
     name: "Martín López",
-    role: "Usuario",
+    role: "Usuario Membresía",
     status: "invited",
     phone: "",
     notes: "",
@@ -718,7 +717,7 @@ function seedMemory(store: Memory) {
   store.invitations.push({
     id: nextId(store, "invitations"),
     email: martin.email,
-    role: "Usuario",
+    role: "Usuario Membresía",
     createdAt: daysFromNow(-3),
   });
 
@@ -849,7 +848,7 @@ async function migratePanelSchema() {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       password_hash TEXT,
-      role TEXT NOT NULL DEFAULT 'Miembro',
+      role TEXT NOT NULL DEFAULT 'Usuario Membresía',
       status TEXT NOT NULL DEFAULT 'active',
       phone TEXT DEFAULT '',
       notes TEXT DEFAULT '',
@@ -952,7 +951,7 @@ async function migratePanelSchema() {
     CREATE TABLE IF NOT EXISTS panel_invitations (
       id SERIAL PRIMARY KEY,
       email TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'Miembro',
+      role TEXT NOT NULL DEFAULT 'Usuario Membresía',
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
@@ -1260,8 +1259,30 @@ async function migratePanelSchema() {
     }
   }
 
+  await migrateLegacyUserRoles(sql);
   await ensureBootstrapAdmins(sql);
   await ensureContactosPadron(sql);
+}
+
+async function migrateLegacyUserRoles(sql: NonNullable<ReturnType<typeof getSql>>) {
+  try {
+    await sql`ALTER TABLE panel_users ALTER COLUMN role SET DEFAULT 'Usuario Membresía'`;
+    await sql`ALTER TABLE panel_invitations ALTER COLUMN role SET DEFAULT 'Usuario Membresía'`;
+    await sql`
+      UPDATE panel_users
+      SET role = 'Usuario Membresía'
+      WHERE role NOT ILIKE 'admin%'
+        AND role NOT ILIKE 'usuario membres%'
+    `;
+    await sql`
+      UPDATE panel_invitations
+      SET role = 'Usuario Membresía'
+      WHERE role NOT ILIKE 'admin%'
+        AND role NOT ILIKE 'usuario membres%'
+    `;
+  } catch {
+    // La migración de roles no debe bloquear el resto del esquema.
+  }
 }
 
 function phoneDigits(value: string) {
@@ -1330,7 +1351,7 @@ function mapUser(row: Record<string, unknown>): PanelUser {
     id: Number(row.id),
     email: String(row.email),
     name: String(row.name),
-    role: parseRole(String(row.role ?? "Usuario")),
+    role: parseRole(String(row.role ?? "Usuario Membresía")),
     status: (["active", "invited", "suspended"] as UserStatus[]).includes(row.status as UserStatus)
       ? (row.status as UserStatus)
       : "active",
@@ -1430,7 +1451,7 @@ export async function createUser(input: {
       id: nextId(store, "users"),
       email,
       name: input.name.trim(),
-      role: input.role ?? "Usuario",
+      role: input.role ?? "Usuario Membresía",
       status: input.status ?? "active",
       phone: input.phone ?? "",
       notes: input.notes ?? "",
@@ -1444,7 +1465,7 @@ export async function createUser(input: {
   await ensurePanelSchema();
   const rows = await sql`
     INSERT INTO panel_users (email, name, password_hash, role, status, phone, notes)
-    VALUES (${email}, ${input.name.trim()}, ${passwordHash}, ${input.role ?? "Usuario"}, ${input.status ?? "active"}, ${input.phone ?? ""}, ${input.notes ?? ""})
+    VALUES (${email}, ${input.name.trim()}, ${passwordHash}, ${input.role ?? "Usuario Membresía"}, ${input.status ?? "active"}, ${input.phone ?? ""}, ${input.notes ?? ""})
     RETURNING *
   `;
   return mapUser(rows[0] as Record<string, unknown>);
@@ -1621,7 +1642,7 @@ export async function authenticateUser(input: {
     email,
     name,
     password: input.password,
-    role: users.length === 0 ? "Admin" : "Usuario",
+    role: users.length === 0 ? "Admin" : "Usuario Membresía",
     status: "active",
   });
   await logAudit({
@@ -2875,7 +2896,7 @@ export async function listInvitations(): Promise<PanelInvitation[]> {
   return rows.map((row) => ({
     id: Number(row.id),
     email: String(row.email),
-    role: parseRole(String(row.role ?? "Usuario")),
+    role: parseRole(String(row.role ?? "Usuario Membresía")),
     createdAt: iso(new Date(String(row.created_at))),
   }));
 }
@@ -3127,64 +3148,6 @@ export async function findPadronByEmail(email: string) {
   if (!normalized) return null;
   const people = await listPadron();
   return people.find((item) => item.email === normalized) ?? null;
-}
-
-export async function listMembershipUsers() {
-  const users = await listUsers();
-  return (users ?? []).filter((user) => user.role === "Usuario Membresía");
-}
-
-export async function listActivationPermissionIds(userId: number) {
-  if (!userId) return [];
-  const all = await listActivationPermissionsByUser();
-  return all[userId] ?? [];
-}
-
-export async function listActivationPermissionsByUser() {
-  const grouped: Record<number, number[]> = {};
-  const sql = getSql();
-  if (!sql) {
-    for (const item of memory().activationPermissions) {
-      grouped[item.userId] ??= [];
-      grouped[item.userId].push(item.activationId);
-    }
-    return grouped;
-  }
-  await ensurePanelSchema();
-  const rows = await sql`SELECT user_id, activation_id FROM panel_membership_permissions`;
-  for (const row of rows) {
-    const userId = Number(row.user_id);
-    grouped[userId] ??= [];
-    grouped[userId].push(Number(row.activation_id));
-  }
-  return grouped;
-}
-
-export async function saveActivationPermissions(userId: number, activationIds: number[]) {
-  const unique = [...new Set(activationIds.filter((id) => Number.isFinite(id) && id > 0))];
-  const sql = getSql();
-  if (!sql) {
-    const store = memory();
-    store.activationPermissions = store.activationPermissions.filter((item) => item.userId !== userId);
-    for (const activationId of unique) {
-      store.activationPermissions.push({
-        id: nextId(store, "activationPermissions"),
-        userId,
-        activationId,
-      });
-    }
-    return unique;
-  }
-  await ensurePanelSchema();
-  await sql`DELETE FROM panel_membership_permissions WHERE user_id = ${userId}`;
-  for (const activationId of unique) {
-    await sql`
-      INSERT INTO panel_membership_permissions (user_id, activation_id)
-      VALUES (${userId}, ${activationId})
-      ON CONFLICT DO NOTHING
-    `;
-  }
-  return unique;
 }
 
 export async function importPadronEntries(entries: PadronInput[]) {

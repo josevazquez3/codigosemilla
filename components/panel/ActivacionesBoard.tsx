@@ -11,7 +11,6 @@ import {
   Search,
   Sparkles,
   Trash2,
-  X,
 } from "lucide-react";
 import { deleteActivationAction, toggleActivationAction } from "@/app/panel/actions";
 import { ActivacionModal } from "@/components/panel/ActivacionModal";
@@ -30,24 +29,20 @@ function formatDay(value: string) {
 export function ActivacionesBoard({
   activations,
   canManage = true,
-  allowedIds = null,
-  blockedMessage = "",
 }: {
   activations: PanelActivation[];
   canManage?: boolean;
-  allowedIds?: number[] | null;
-  blockedMessage?: string;
 }) {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<"create" | "bulk" | PanelActivation | null>(null);
-  const [blocked, setBlocked] = useState(false);
   const [notice, setNotice] = useState("");
   const { items, setItems, applySaved, applyDeleted, restoreDeleted } = useVideoLibrary(activations);
 
+  const visible = canManage ? items : items.filter((item) => item.enabled);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter((item) => {
+    if (!needle) return visible;
+    return visible.filter((item) => {
       const date = formatDay(item.occurredAt);
       return (
         item.title.toLowerCase().includes(needle) ||
@@ -55,12 +50,7 @@ export function ActivacionesBoard({
         item.occurredAt.includes(needle)
       );
     });
-  }, [items, query]);
-
-  function isUnlocked(item: PanelActivation) {
-    if (canManage || allowedIds === null) return item.enabled;
-    return Boolean(allowedIds.includes(item.id));
-  }
+  }, [visible, query]);
 
   return (
     <div className="space-y-6">
@@ -115,7 +105,7 @@ export function ActivacionesBoard({
 
       {filtered.length === 0 ? (
         <div className="rounded-3xl border border-[#d7e6d3] bg-white px-6 py-16 text-center text-sm text-[#6f8a74] shadow-sm shadow-primary/5">
-          {items.length === 0 ? (
+          {visible.length === 0 ? (
             <>
               <p>Todavía no hay encuentros en la biblioteca.</p>
               {canManage ? (
@@ -134,7 +124,6 @@ export function ActivacionesBoard({
           {filtered.map((item) => {
             const thumb = youtubeThumbnailUrl(item.youtubeUrl);
             const watch = youtubeWatchUrl(item.youtubeUrl);
-            const unlocked = isUnlocked(item);
             return (
               <article
                 key={item.id}
@@ -142,17 +131,13 @@ export function ActivacionesBoard({
               >
                 <div className="relative aspect-video bg-[#eef3ea]">
                   {thumb ? (
-                    <img
-                      src={thumb}
-                      alt=""
-                      className={`h-full w-full object-cover ${unlocked ? "" : "opacity-50"}`}
-                    />
+                    <img src={thumb} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <div className="flex h-full items-center justify-center text-[#4f7a58]">
                       <Sparkles size={32} />
                     </div>
                   )}
-                  {!unlocked ? (
+                  {!item.enabled ? (
                     <span className="absolute top-3 right-3 rounded-full bg-primary/80 px-3 py-1 text-[10px] tracking-[0.16em] text-white uppercase">
                       Oculto
                     </span>
@@ -172,7 +157,7 @@ export function ActivacionesBoard({
                     <h2 className="font-heading text-xl leading-snug text-primary uppercase">
                       {item.title}
                     </h2>
-                    {unlocked ? (
+                    {item.enabled ? (
                       <a
                         href={watch}
                         target="_blank"
@@ -182,84 +167,62 @@ export function ActivacionesBoard({
                       >
                         <ExternalLink size={15} />
                       </a>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setBlocked(true)}
-                        className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f8e6e4] text-[#7a3a34]"
-                        aria-label="Video no habilitado"
-                      >
-                        <ExternalLink size={15} />
-                      </button>
-                    )}
+                    ) : null}
                   </div>
                   <p className="mt-2 text-sm text-[#6f8a74]">{formatDay(item.occurredAt)}</p>
+                  {canManage ? (
                   <div className="mt-4 flex flex-wrap gap-2 border-t border-[#eef3ea] pt-4">
-                    {canManage ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setDrawer(item)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#d7e6d3] px-3 py-1.5 text-[10px] tracking-[0.14em] text-primary uppercase hover:bg-[#e8f3e3]"
-                        >
-                          <Pencil size={12} />
-                          Editar
-                        </button>
-                        <form
-                          action={async (formData) => {
-                            setItems((current) =>
-                              current.map((row) =>
-                                row.id === item.id ? { ...row, enabled: !row.enabled } : row,
-                              ),
-                            );
-                            await toggleActivationAction(formData);
-                          }}
-                        >
-                          <input type="hidden" name="id" value={item.id} />
-                          <button
-                            type="submit"
-                            className={
-                              item.enabled
-                                ? "inline-flex items-center gap-1.5 rounded-full border border-[#4f7a58] bg-[#e8f3e3] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#2d4739] uppercase"
-                                : "inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase"
-                            }
-                          >
-                            {item.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
-                            {item.enabled ? "Habilitado" : "Deshabilitado"}
-                          </button>
-                        </form>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!window.confirm(`¿Eliminar el encuentro ${item.title}?`)) return;
-                            applyDeleted(item.id);
-                            const formData = new FormData();
-                            formData.set("id", String(item.id));
-                            const result = await deleteActivationAction(formData);
-                            if (result?.error) {
-                              restoreDeleted(item);
-                              setNotice(result.error);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase hover:bg-[#f3d4d0]"
-                        >
-                          <Trash2 size={12} />
-                          Eliminar
-                        </button>
-                      </>
-                    ) : (
-                      <span
+                    <button
+                      type="button"
+                      onClick={() => setDrawer(item)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#d7e6d3] px-3 py-1.5 text-[10px] tracking-[0.14em] text-primary uppercase hover:bg-[#e8f3e3]"
+                    >
+                      <Pencil size={12} />
+                      Editar
+                    </button>
+                    <form
+                      action={async (formData) => {
+                        setItems((current) =>
+                          current.map((row) =>
+                            row.id === item.id ? { ...row, enabled: !row.enabled } : row,
+                          ),
+                        );
+                        await toggleActivationAction(formData);
+                      }}
+                    >
+                      <input type="hidden" name="id" value={item.id} />
+                      <button
+                        type="submit"
                         className={
-                          unlocked
+                          item.enabled
                             ? "inline-flex items-center gap-1.5 rounded-full border border-[#4f7a58] bg-[#e8f3e3] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#2d4739] uppercase"
                             : "inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase"
                         }
                       >
-                        {unlocked ? <Eye size={12} /> : <EyeOff size={12} />}
-                        {unlocked ? "Habilitado" : "Deshabilitado"}
-                      </span>
-                    )}
+                        {item.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                        {item.enabled ? "Habilitado" : "Deshabilitado"}
+                      </button>
+                    </form>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`¿Eliminar el encuentro ${item.title}?`)) return;
+                        applyDeleted(item.id);
+                        const formData = new FormData();
+                        formData.set("id", String(item.id));
+                        const result = await deleteActivationAction(formData);
+                        if (result?.error) {
+                          restoreDeleted(item);
+                          setNotice(result.error);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#e2b8b4] bg-[#f8e6e4] px-3 py-1.5 text-[10px] tracking-[0.14em] text-[#7a3a34] uppercase hover:bg-[#f3d4d0]"
+                    >
+                      <Trash2 size={12} />
+                      Eliminar
+                    </button>
                   </div>
+                  ) : null}
                 </div>
               </article>
             );
@@ -281,42 +244,6 @@ export function ActivacionesBoard({
           onClose={() => setDrawer(null)}
           onSaved={(entry) => applySaved(entry)}
         />
-      ) : null}
-
-      {blocked ? (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center px-4 py-6">
-          <button
-            type="button"
-            aria-label="Cerrar"
-            className="absolute inset-0 bg-primary/35"
-            onClick={() => setBlocked(false)}
-          />
-          <div className="relative w-full max-w-md rounded-3xl bg-[#f9f7f2] p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <h2 className="font-heading text-2xl text-primary uppercase">Video no habilitado</h2>
-              <button
-                type="button"
-                onClick={() => setBlocked(false)}
-                className="text-[#6f8a74] hover:text-primary"
-                aria-label="Cerrar"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p className="mt-4 text-sm text-primary">
-              {blockedMessage || "Este video todavía no está habilitado para tu usuario."}
-            </p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setBlocked(false)}
-                className="rounded-full bg-[#4f7a58] px-5 py-2.5 text-xs tracking-[0.16em] text-white uppercase"
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        </div>
       ) : null}
     </div>
   );

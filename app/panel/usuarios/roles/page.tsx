@@ -18,24 +18,17 @@ export default async function RolesPage() {
       title="Roles y permisos"
       description="Definí qué puede ver y hacer cada perfil."
     >
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         <PanelCard>
           <p className="text-[11px] tracking-[0.18em] text-[#6f8a74] uppercase">Admin</p>
           <p className="mt-2 text-sm text-primary">
-            Acceso completo al panel, tesorería, padrón, permisos y configuración.
-          </p>
-        </PanelCard>
-        <PanelCard>
-          <p className="text-[11px] tracking-[0.18em] text-[#6f8a74] uppercase">Usuario</p>
-          <p className="mt-2 text-sm text-primary">
-            Zoom, inscripción a encuentros y adjuntar comprobante de pago.
+            Acceso completo al panel, tesorería, padrón y configuración.
           </p>
         </PanelCard>
         <PanelCard>
           <p className="text-[11px] tracking-[0.18em] text-[#4f7a58] uppercase">Usuario Membresía</p>
           <p className="mt-2 text-sm text-primary">
-            Todo lo de Usuario, más Sala Especial y Encuentros según el checklist de
-            permisos.
+            Encuentros y Sala especial habilitados, Bitácora, Zoom y adjuntar comprobante de pago.
           </p>
         </PanelCard>
       </div>

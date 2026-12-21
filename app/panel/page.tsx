@@ -14,7 +14,6 @@ import {
   Settings,
   Sparkles,
   Crown,
-  Lock,
   UserPlus,
   Users,
   UsersRound,
@@ -45,7 +44,6 @@ const icons: Record<Exclude<PanelIcon, "home">, typeof Users> = {
   log: BookOpen,
   sparkles: Sparkles,
   crown: Crown,
-  lock: Lock,
   repeat: Repeat,
 };
 
@@ -57,7 +55,7 @@ export default async function PanelHomePage() {
   ]);
   const name = user?.name ?? "integrante";
   const isAdmin = user?.role === "Admin";
-  const cards = cardsForRole(user?.role ?? "Usuario");
+  const cards = cardsForRole(user?.role ?? "Usuario Membresía");
 
   const summary = [
     { label: "Integrantes activos", value: stats.members },

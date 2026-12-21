@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import {
   Briefcase,
-  Crown,
   ExternalLink,
   Settings,
   Wallet,
@@ -179,21 +178,6 @@ export function SettingsBoard({
               </a>
             ) : null}
           </Preview>
-        </div>
-      </Card>
-
-      <Card>
-        <SectionTitle icon={<Crown size={18} />} title="Encuentros — videos bloqueados">
-          Mensaje del popup cuando un Usuario Membresía hace clic en un video de Encuentros
-          sin permiso. No aplica a Sala especial.
-        </SectionTitle>
-        <div className="mt-6">
-          <CountedArea
-            label="Mensaje del popup"
-            value={form.messageBlockedVideo}
-            max={280}
-            onChange={(value) => update("messageBlockedVideo", value)}
-          />
         </div>
       </Card>
 

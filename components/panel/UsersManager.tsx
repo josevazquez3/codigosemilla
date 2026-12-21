@@ -7,14 +7,12 @@ import {
   Plus,
   Search,
   Trash2,
-  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import {
   createUserAction,
   deleteUserAction,
-  toggleMembershipAction,
   updateUserAction,
 } from "@/app/panel/actions";
 import {
@@ -153,17 +151,6 @@ export function UsersManager({ users, padron, settings }: UsersManagerProps) {
                         <IconButton label="Editar" onClick={() => setDrawer(user)}>
                           <Pencil size={16} />
                         </IconButton>
-                        <form action={async (formData) => { await toggleMembershipAction(formData); }}>
-                          <input type="hidden" name="id" value={user.id} />
-                          <input type="hidden" name="role" value={user.role} />
-                          <IconButton
-                            label="Membresía"
-                            type="submit"
-                            disabled={user.role === "Admin"}
-                          >
-                            <UserCheck size={16} />
-                          </IconButton>
-                        </form>
                         {user.phone ? (
                           <a
                             href={whatsappUrl(
@@ -246,11 +233,7 @@ function statusLabel(status: PanelUser["status"]) {
 
 function RoleBadge({ role }: { role: UserRole }) {
   const tone =
-    role === "Admin"
-      ? "bg-[#2d4739] text-white"
-      : role === "Usuario Membresía"
-        ? "bg-[#e8f3e3] text-[#2d4739]"
-        : "bg-[#eef3ea] text-[#6f8a74]";
+    role === "Admin" ? "bg-[#2d4739] text-white" : "bg-[#e8f3e3] text-[#2d4739]";
   return (
     <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] tracking-[0.12em] uppercase ${tone}`}>
       {role}
@@ -416,7 +399,7 @@ function UserDrawer({
               </div>
             </DrawerField>
             <DrawerField label="Rol">
-              <select name="role" defaultValue={user?.role ?? "Usuario"} className={fieldClass}>
+              <select name="role" defaultValue={user?.role ?? "Usuario Membresía"} className={fieldClass}>
                 {USER_ROLES.map((role) => (
                   <option key={role}>{role}</option>
                 ))}

@@ -23,7 +23,6 @@ import {
   Settings,
   Sparkles,
   Crown,
-  Lock,
   UserPlus,
   Users,
   UsersRound,
@@ -55,7 +54,6 @@ const icons: Record<PanelIcon, typeof Home> = {
   log: BookOpen,
   sparkles: Sparkles,
   crown: Crown,
-  lock: Lock,
   repeat: Repeat,
 };
 

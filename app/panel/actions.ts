@@ -53,7 +53,6 @@ import {
   createUsersBulk,
   deleteUser,
   findUserByEmail,
-  saveActivationPermissions,
   getUserById,
   parseRole,
   generateMonthlyDues,
@@ -98,7 +97,6 @@ function refresh() {
 function refreshVideos() {
   revalidatePath("/panel/activaciones");
   revalidatePath("/panel/sala-especial");
-  revalidatePath("/panel/permisos-sala-especial");
 }
 
 async function actor() {
@@ -214,24 +212,6 @@ export async function deleteUserAction(formData: FormData) {
     entityType: "user",
     entityId: id,
     detail: `Eliminó un usuario (#${id})`,
-  });
-  refresh();
-  return { ok: true };
-}
-
-export async function toggleMembershipAction(formData: FormData) {
-  const actorUser = await actor();
-  const id = Number(formData.get("id"));
-  const currentRole = parseRole(text(formData, "role"));
-  const nextRole = currentRole === "Usuario Membresía" ? "Usuario" : "Usuario Membresía";
-  const user = await updateUser(id, { role: nextRole });
-  if (!user) return { error: "No se encontró a la persona." };
-  await logAudit({
-    actorEmail: actorUser.email,
-    action: "user.update",
-    entityType: "user",
-    entityId: user.id,
-    detail: `Cambió la membresía de ${user.name} a ${nextRole}`,
   });
   refresh();
   return { ok: true };
@@ -529,7 +509,7 @@ export async function createUserFromApplicationAction(formData: FormData) {
     name: application.name,
     password,
     phone: application.phone,
-    role: application.isSpecialRoom ? "Usuario Membresía" : "Usuario",
+    role: "Usuario Membresía",
     status: "active",
     notes: application.isSpecialRoom
       ? "Alta desde Quiero unirme · Membresía especial"
@@ -1382,29 +1362,6 @@ export async function deleteActivationAction(formData: FormData) {
     detail: "Eliminó un encuentro",
   });
   refreshVideos();
-  return { ok: true };
-}
-
-export async function saveActivationPermissionsAction(formData: FormData) {
-  const actorUser = await actor();
-  const userId = Number(formData.get("userId"));
-  if (!userId) return { error: "Elegí un Usuario Membresía." };
-  const raw = text(formData, "activationIds");
-  const activationIds = raw
-    ? raw
-        .split(",")
-        .map((value) => Number(value))
-        .filter((id) => Number.isFinite(id) && id > 0)
-    : [];
-  await saveActivationPermissions(userId, activationIds);
-  await logAudit({
-    actorEmail: actorUser.email,
-    action: "activation.permissions",
-    entityType: "user",
-    entityId: userId,
-    detail: `Actualizó permisos de Encuentros: ${activationIds.length} videos`,
-  });
-  refresh();
   return { ok: true };
 }
 

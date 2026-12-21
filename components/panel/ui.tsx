@@ -79,9 +79,9 @@ export function StatusBadge({
     overdue: "Vencida",
     waived: "Eximida",
     Admin: "Admin",
-    Usuario: "Usuario",
+    Usuario: "Usuario Membresía",
     "Usuario Membresía": "Usuario Membresía",
-    Miembro: "Usuario",
+    Miembro: "Usuario Membresía",
   };
 
   return (

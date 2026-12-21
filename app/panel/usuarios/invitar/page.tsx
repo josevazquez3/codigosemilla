@@ -30,8 +30,7 @@ export default async function InvitarUsuarioPage() {
             <input required type="email" name="email" className={fieldClass} />
           </Field>
           <Field label="Rol">
-            <select name="role" className={fieldClass} defaultValue="Usuario">
-              <option>Usuario</option>
+            <select name="role" className={fieldClass} defaultValue="Usuario Membresía">
               <option>Usuario Membresía</option>
               <option>Admin</option>
             </select>

@@ -5,7 +5,6 @@ import { Check, Layers, Search, X } from "lucide-react";
 import { createUsersBulkAction } from "@/app/panel/actions";
 import { fieldClass } from "@/components/panel/ui";
 import { WhatsAppIcon } from "@/components/ui/WhatsAppIcon";
-import type { UserRole } from "@/lib/panel-data";
 import type { PadronRow } from "@/lib/padron";
 import { applyBulkWelcome, whatsappWebUrl, type SiteSettings } from "@/lib/site-settings";
 
@@ -97,7 +96,6 @@ export function BulkCreateModal({
   const [selected, setSelected] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(padron.filter((row) => row.status === "nuevo").map((row) => [row.email, true])),
   );
-  const [membership, setMembership] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -140,7 +138,7 @@ export function BulkCreateModal({
         email: row.email,
         password: row.password,
         phone: row.phone,
-        role: (membership[row.email] ? "Usuario Membresía" : "Usuario") as UserRole,
+        role: "Usuario Membresía" as const,
       }));
     if (items.length === 0) {
       setError("Seleccioná al menos un usuario nuevo.");
@@ -225,7 +223,6 @@ export function BulkCreateModal({
                         <th className="px-4 py-3 font-medium">Nombre</th>
                         <th className="px-4 py-3 font-medium">Email</th>
                         <th className="px-4 py-3 font-medium">Contraseña</th>
-                        <th className="px-4 py-3 font-medium">Usuario membresía</th>
                         <th className="px-4 py-3 font-medium">Estado</th>
                         <th className="px-4 py-3 font-medium">WhatsApp</th>
                       </tr>
@@ -257,23 +254,6 @@ export function BulkCreateModal({
                             <td className="px-4 py-3 font-medium text-primary">{row.name}</td>
                             <td className="px-4 py-3">{row.email || "—"}</td>
                             <td className="px-4 py-3">{row.password || "—"}</td>
-                            <td className="px-4 py-3">
-                              <label className="inline-flex items-center gap-2 text-xs">
-                                <input
-                                  type="checkbox"
-                                  disabled={disabled}
-                                  checked={Boolean(membership[row.email])}
-                                  onChange={(event) =>
-                                    setMembership((current) => ({
-                                      ...current,
-                                      [row.email]: event.target.checked,
-                                    }))
-                                  }
-                                  className="h-4 w-4 accent-[#4f7a58]"
-                                />
-                                Membresía
-                              </label>
-                            </td>
                             <td className="px-4 py-3">
                               <span
                                 className={`inline-flex rounded-full px-2.5 py-1 text-[10px] tracking-[0.12em] uppercase ${

@@ -15,6 +15,9 @@ export function proxy(request: NextRequest) {
     ingresar.searchParams.set("next", pathname);
     return NextResponse.redirect(ingresar);
   }
+  if (pathname === "/panel/permisos-sala-especial" || pathname.startsWith("/panel/permisos-sala-especial/")) {
+    return NextResponse.redirect(new URL("/panel/activaciones", request.url));
+  }
   if (!canAccessPath(session.role, pathname)) {
     return NextResponse.redirect(new URL("/panel", request.url));
   }

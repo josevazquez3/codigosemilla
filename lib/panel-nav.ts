@@ -18,7 +18,6 @@ export type PanelIcon =
   | "log"
   | "sparkles"
   | "crown"
-  | "lock"
   | "inbox"
   | "repeat";
 
@@ -104,12 +103,6 @@ export const panelNav: PanelNavItem[] = [
     label: "Sala Especial",
     icon: "crown",
     description: "Biblioteca propia de sala especial. No se mezcla con Encuentros.",
-  },
-  {
-    href: "/panel/permisos-sala-especial",
-    label: "Permisos Encuentros",
-    icon: "lock",
-    description: "Habilitá videos de Encuentros a Usuarios Membresía. No incluye Sala especial.",
   },
   {
     href: "/panel/quiero-unirme",
@@ -210,22 +203,16 @@ export const panelCards = panelNav
     category: item.children ? item.label : undefined,
   }));
 
-export type PanelRole = "Admin" | "Usuario" | "Usuario Membresía";
+export type PanelRole = "Admin" | "Usuario Membresía";
 
-const usuarioPaths = [
+const membershipPaths = [
   "/panel",
   "/panel/zoom",
   "/panel/bitacora",
   "/panel/activaciones",
+  "/panel/sala-especial",
   "/panel/tesoreria/adjuntar-pago",
   "/panel/cobros/mis-suscripciones",
-];
-
-const membresiaPaths = [
-  ...usuarioPaths,
-  "/panel/bitacora",
-  "/panel/activaciones",
-  "/panel/sala-especial",
 ];
 
 function pathMatches(path: string, prefix: string) {
@@ -245,9 +232,7 @@ export function canAccessPath(role: PanelRole, path: string) {
   if (pathMatches(path, "/panel/cobros") && !pathMatches(path, "/panel/cobros/mis-suscripciones")) {
     return false;
   }
-  if (pathMatches(path, "/panel/sala-especial")) return role === "Usuario Membresía";
-  const allowed = role === "Usuario Membresía" ? membresiaPaths : usuarioPaths;
-  return allowed.some((prefix) => pathMatches(path, prefix));
+  return membershipPaths.some((prefix) => pathMatches(path, prefix));
 }
 
 export function navForRole(role: PanelRole): PanelNavItem[] {
